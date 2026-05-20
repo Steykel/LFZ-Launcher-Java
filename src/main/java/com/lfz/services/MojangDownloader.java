@@ -1,0 +1,146 @@
+package com.lfz.services;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.io.File;
+import java.io.FileReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+
+public class MojangDownloader {
+
+    private static final String MANIFEST_URL = "https://launchermeta.mojang.com/mc/game/version_manifest.json";
+
+    /**
+     * Obtiene la lista de TODAS las versiones "release" (oficiales) disponibles en Mojang.
+     */
+    public static List<String> getAvailableVersions() throws Exception {
+        List<String> releaseVersions = new ArrayList<>();
+        HttpURLConnection connection = (HttpURLConnection) new URL(MANIFEST_URL).openConnection();
+        InputStreamReader reader = new InputStreamReader(connection.getInputStream());
+        JsonObject manifest = JsonParser.parseReader(reader).getAsJsonObject();
+        JsonArray versions = manifest.getAsJsonArray("versions");
+
+        for (JsonElement vElement : versions) {
+            JsonObject vObj = vElement.getAsJsonObject();
+            // Solo traemos versiones finales, omitimos snapshots y betas
+            if (vObj.get("type").getAsString().equals("release")) {
+                releaseVersions.add(vObj.get("id").getAsString());
+            }
+        }
+        return releaseVersions;
+    }
+
+    /**
+     * Se conecta a Mojang y descarga el JSON y el .jar de la versión solicitada.
+     */
+    public static void downloadGame(File gameDir, String version) throws Exception {
+        File versionDir = new File(gameDir, "versions/" + version);
+        if (!versionDir.exists()) versionDir.mkdirs();
+
+        File jsonFile = new File(versionDir, version + ".json");
+        File jarFile = new File(versionDir, version + ".jar");
+        JsonObject versionData = null;
+
+        if (!jarFile.exists() || !jsonFile.exists()) {
+            System.out.println("Buscando la versión " + version + " en los servidores oficiales de Mojang...");
+            
+            // 1. Obtener la lista maestra de todas las versiones de Minecraft
+            HttpURLConnection connection = (HttpURLConnection) new URL(MANIFEST_URL).openConnection();
+            InputStreamReader reader = new InputStreamReader(connection.getInputStream());
+            JsonObject manifest = JsonParser.parseReader(reader).getAsJsonObject();
+            JsonArray versions = manifest.getAsJsonArray("versions");
+
+            String versionJsonUrl = null;
+            for (JsonElement vElement : versions) {
+                JsonObject vObj = vElement.getAsJsonObject();
+                if (vObj.get("id").getAsString().equals(version)) {
+                    versionJsonUrl = vObj.get("url").getAsString();
+                    break;
+                }
+            }
+
+            if (versionJsonUrl == null) {
+                throw new Exception("¡La versión solicitada no existe en los servidores de Mojang!");
+            }
+
+            // 2. Descargar el archivo .json estructural de la versión
+            System.out.println("Descargando datos estructurales (" + version + ".json)...");
+            try (InputStream in = new URL(versionJsonUrl).openStream()) {
+                Files.copy(in, jsonFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            // 3. Leer el .json recién bajado para encontrar el link del .jar oficial
+            FileReader jsonReader = new FileReader(jsonFile);
+            versionData = JsonParser.parseReader(jsonReader).getAsJsonObject();
+            jsonReader.close();
+
+            String clientJarUrl = versionData.getAsJsonObject("downloads")
+                    .getAsJsonObject("client")
+                    .get("url").getAsString();
+
+            // 4. Descargar el archivo .jar de Minecraft
+            System.out.println("Descargando el juego pesa unos 25MB (" + version + ".jar)... ¡Paciencia!");
+            try (InputStream in = new URL(clientJarUrl).openStream()) {
+                Files.copy(in, jarFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            
+            System.out.println("¡Juego principal descargado!");
+        } else {
+            System.out.println("Archivos base de " + version + " están listos. Verificando librerías...");
+            FileReader jsonReader = new FileReader(jsonFile);
+            versionData = JsonParser.parseReader(jsonReader).getAsJsonObject();
+            jsonReader.close();
+        }
+
+        // 5. ¡NUEVO!: Descargar librerías faltantes requeridas para que no de error
+        System.out.println("Verificando librerías secundarias (joptsimple, lwjgl, etc)...");
+        if (versionData.has("libraries")) {
+            JsonArray libraries = versionData.getAsJsonArray("libraries");
+            for (JsonElement libElement : libraries) {
+                JsonObject lib = libElement.getAsJsonObject();
+                if (lib.has("downloads") && lib.getAsJsonObject("downloads").has("artifact")) {
+                    JsonObject artifact = lib.getAsJsonObject("downloads").getAsJsonObject("artifact");
+                    if (artifact.has("url")) {
+                        String libUrl = artifact.get("url").getAsString();
+                        String relativePath = null;
+                        
+                        if (artifact.has("path")) {
+                            relativePath = artifact.get("path").getAsString();
+                        } else if (lib.has("name")) {
+                            String[] parts = lib.get("name").getAsString().split(":");
+                            if (parts.length >= 3) {
+                                String pkg = parts[0].replace('.', '/');
+                                relativePath = pkg + "/" + parts[1] + "/" + parts[2] + "/" + parts[1] + "-" + parts[2] + ".jar";
+                            }
+                        }
+                        
+                        if (relativePath != null) {
+                            File targetFile = new File(gameDir, "libraries/" + relativePath);
+                            if (!targetFile.exists()) {
+                                targetFile.getParentFile().mkdirs();
+                                System.out.println("  -> Bajando libreria: " + targetFile.getName());
+                                try (java.io.InputStream in = new java.net.URL(libUrl).openStream()) {
+                                    java.nio.file.Files.copy(in, targetFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                                } catch (Exception e) {
+                                    System.err.println("  -> Error menor bajando: " + targetFile.getName());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        System.out.println("¡Todo el ecosistema base descargado con éxito desde Mojang!");
+    }
+}

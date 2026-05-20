@@ -1,0 +1,355 @@
+package com.lfz;
+
+import javafx.application.Platform;
+import javafx.fxml.FXML;
+import javafx.scene.control.*;
+import javafx.scene.layout.VBox;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import com.lfz.utils.FileManager;
+import com.lfz.services.MinecraftLauncherService;
+import com.lfz.services.MojangDownloader;
+import com.lfz.services.ModManagerService;
+import com.lfz.services.ModManagerService.LocalMod;
+import com.lfz.services.ModrinthService;
+import com.lfz.services.ModrinthService.ModResult;
+import com.lfz.models.Instance;
+import com.lfz.models.InstanceStore;
+import java.io.File;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.prefs.Preferences;
+
+public class MainController {
+    
+    @FXML private VBox mainView;
+    @FXML private VBox createView;
+    
+    @FXML private TextField usernameField;
+    @FXML private ComboBox<Instance> instanceComboBox;
+    
+    @FXML private TextField newInstName;
+    @FXML private RadioButton radioVanilla;
+    @FXML private RadioButton radioFabric;
+    @FXML private ComboBox<String> newInstVersion;
+    @FXML private ComboBox<String> newInstRam;
+    
+    ToggleGroup typeGroup = new ToggleGroup();
+    
+    
+    @FXML private VBox editView;
+    @FXML private Label editInstNameLabel;
+    @FXML private ComboBox<String> editInstRam;
+
+    @FXML private ListView<LocalMod> localModsList;
+    @FXML private ListView<ModResult> apiModsList;
+    @FXML private TextField searchModField;
+    @FXML private Label editStatusLabel;
+    
+    private Preferences prefs = Preferences.userNodeForPackage(MainController.class);
+
+    private List<Instance> instances;
+
+    private java.util.Map<String, Image> imageCache = new java.util.HashMap<>();
+
+    @FXML
+    public void initialize() {
+        PauseTransition searchDelay = new PauseTransition(Duration.millis(500));
+        searchModField.textProperty().addListener((obs, oldText, newText) -> {
+            searchDelay.setOnFinished(event -> {
+                if (newText == null || newText.trim().isEmpty()) {
+                    apiModsList.getItems().clear();
+                    editStatusLabel.setText("");
+                } else {
+                    searchModsApi();
+                }
+            });
+            searchDelay.playFromStart();
+        });
+
+        apiModsList.setCellFactory(param -> new ListCell<ModResult>() {
+            private HBox hbox = new HBox(10);
+            private ImageView imageView = new ImageView();
+            private Label label = new Label();
+            
+            {
+                hbox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                imageView.setFitHeight(32);
+                imageView.setFitWidth(32);
+                label.setStyle("-fx-text-fill: white;");
+                hbox.getChildren().addAll(imageView, label);
+            }
+            
+            @Override
+            protected void updateItem(ModResult item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    label.setText(item.name);
+                    if (item.iconUrl != null && !item.iconUrl.isEmpty()) {
+                        String finalUrl = item.iconUrl;
+                        if (finalUrl.endsWith(".webp")) {
+                            try {
+                                finalUrl = "https://images.weserv.nl/?url=" + java.net.URLEncoder.encode(finalUrl, "UTF-8") + "&output=png";
+                            } catch (Exception e) {}
+                        }
+                        if (!imageCache.containsKey(finalUrl)) {
+                            imageCache.put(finalUrl, new Image(finalUrl, true));
+                        }
+                        imageView.setImage(imageCache.get(finalUrl));
+                    } else {
+                        imageView.setImage(null);
+                    }
+                    setGraphic(hbox);
+                }
+            }
+        });
+
+        radioVanilla.setToggleGroup(typeGroup);
+        radioFabric.setToggleGroup(typeGroup);
+        
+        newInstRam.getItems().addAll("1G", "2G", "4G", "6G", "8G");
+        newInstRam.getSelectionModel().select("2G");
+        editInstRam.getItems().addAll("1G", "2G", "4G", "6G", "8G", "10G", "12G", "16G");
+        
+        String lastUser = prefs.get("lastUsername", "PlayerLFZ");
+        usernameField.setText(lastUser);
+        
+        loadInstances();
+        
+        new Thread(() -> {
+            try {
+                System.out.println("Cargando versiones desde Mojang...");
+                List<String> versiones = MojangDownloader.getAvailableVersions();
+                Platform.runLater(() -> {
+                    newInstVersion.getItems().addAll(versiones);
+                    newInstVersion.getSelectionModel().select("1.21.1");
+                });
+            } catch (Exception e) {}
+        }).start();
+    }
+    
+    private void loadInstances() {
+        instances = InstanceStore.loadInstances();
+        instanceComboBox.getItems().clear();
+        instanceComboBox.getItems().addAll(instances);
+        if (!instances.isEmpty()) {
+            instanceComboBox.getSelectionModel().select(0);
+        }
+    }
+
+    @FXML
+    public void showEditInstance() {
+        Instance inst = instanceComboBox.getValue();
+        if (inst == null) return;
+        
+        editInstNameLabel.setText(inst.getName() + " (" + inst.getVersion() + ")");
+        editInstRam.getSelectionModel().select(inst.getRam());
+        reloadLocalMods();
+        editStatusLabel.setText("");
+        apiModsList.getItems().clear();
+        
+        mainView.setVisible(false);
+        mainView.setManaged(false);
+        editView.setVisible(true);
+        editView.setManaged(true);
+    }
+    
+    @FXML
+    public void cancelEdit() {
+        editView.setVisible(false);
+        editView.setManaged(false);
+        mainView.setVisible(true);
+        mainView.setManaged(true);
+    }
+    
+    @FXML
+    public void saveEditInstance() {
+        Instance inst = instanceComboBox.getValue();
+        if (inst != null) {
+            inst.setRam(editInstRam.getValue());
+            InstanceStore.saveInstances(instances);
+            loadInstances();
+            instanceComboBox.getSelectionModel().select(inst);
+        }
+        cancelEdit();
+    }
+
+    @FXML
+    public void deleteInstance() {
+        Instance inst = instanceComboBox.getValue();
+        if (inst == null) return;
+        
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle("Eliminar Instancia");
+        alert.setHeaderText("Vas a eliminar la instancia: " + inst.getName());
+        alert.setContentText("¿Estás seguro? Esta acción borrará permanentemente todos los mods y archivos de la instancia de tu disco duro.");
+        
+        java.util.Optional<ButtonType> result = alert.showAndWait();
+        if (result.isPresent() && result.get() == ButtonType.OK) {
+            try {
+                java.io.File gameDir = FileManager.getGameDirectory();
+                java.io.File instanceDir = new java.io.File(gameDir, "instances/" + inst.getName().replaceAll("[^a-zA-Z0-9_-]", "_"));
+                FileManager.deleteDirectory(instanceDir);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            
+            instances.remove(inst);
+            com.lfz.models.InstanceStore.saveInstances(instances);
+            loadInstances();
+            cancelEdit();
+        }
+    }
+
+    @FXML
+    public void showCreateInstance() {
+        mainView.setVisible(false);
+        mainView.setManaged(false);
+        createView.setVisible(true);
+        createView.setManaged(true);
+    }
+    
+    @FXML
+    public void cancelCreate() {
+        createView.setVisible(false);
+        createView.setManaged(false);
+        mainView.setVisible(true);
+        mainView.setManaged(true);
+    }
+    
+    @FXML
+    public void saveInstance() {
+        String name = newInstName.getText();
+        String ver = newInstVersion.getValue();
+        String ram = newInstRam.getValue();
+        String type = radioFabric.isSelected() ? "FABRIC" : "VANILLA";
+        
+        if (name == null || name.trim().isEmpty()) {
+            name = "Instancia_" + ver;
+        }
+        
+        Instance newInst = new Instance(name, ver, type, ram);
+        instances.add(newInst);
+        InstanceStore.saveInstances(instances);
+        loadInstances();
+        instanceComboBox.getSelectionModel().select(newInst);
+        cancelCreate();
+    }
+
+
+
+    // ====== LOGICA DE MODS ========
+    @FXML
+    public void reloadLocalMods() {
+        Instance inst = instanceComboBox.getValue();
+        if (inst == null) return;
+        localModsList.getItems().clear();
+        localModsList.getItems().addAll(ModManagerService.getInstalledMods(inst.getName()));
+    }
+
+    @FXML
+    public void toggleSelectedMod() {
+        LocalMod mod = localModsList.getSelectionModel().getSelectedItem();
+        if (mod != null) {
+            ModManagerService.toggleMod(mod);
+            reloadLocalMods();
+        }
+    }
+
+    @FXML
+    public void deleteSelectedMod() {
+        LocalMod mod = localModsList.getSelectionModel().getSelectedItem();
+        if (mod != null) {
+            ModManagerService.deleteMod(mod);
+            reloadLocalMods();
+        }
+    }
+
+    @FXML
+    public void searchModsApi() {
+        Instance inst = instanceComboBox.getValue();
+        if (inst == null) return;
+        
+        String query = searchModField.getText();
+        if (query == null || query.isEmpty()) return;
+        
+        editStatusLabel.setText("Buscando...");
+        new Thread(() -> {
+            try {
+                List<ModResult> results = ModrinthService.searchMods(query, inst.getVersion(), inst.getType());
+                Platform.runLater(() -> {
+                    apiModsList.getItems().clear();
+                    apiModsList.getItems().addAll(results);
+                    editStatusLabel.setText("Resultados: " + results.size());
+                });
+            } catch (Exception e) {
+                Platform.runLater(() -> editStatusLabel.setText("Error API: " + e.getMessage()));
+            }
+        }).start();
+    }
+
+    @FXML
+    public void installSelectedMod() {
+        Instance inst = instanceComboBox.getValue();
+        ModResult mod = apiModsList.getSelectionModel().getSelectedItem();
+        if (inst == null || mod == null) return;
+        
+        editStatusLabel.setText("Instalando " + mod.name + "...");
+        Path modsDir = ModManagerService.getModsDirectory(inst.getName()).toPath();
+        
+        new Thread(() -> {
+            try {
+                ModrinthService.installModAndDependencies(mod.id, inst.getVersion(), inst.getType(), modsDir, msg -> {
+                    Platform.runLater(() -> editStatusLabel.setText(msg));
+                });
+                Platform.runLater(() -> {
+                    editStatusLabel.setText("Instalado correctamente.");
+                    reloadLocalMods(); // Actualizamos la tab local
+                });
+            } catch (Exception e) {
+                e.printStackTrace();
+                Platform.runLater(() -> editStatusLabel.setText("Error instalando: " + e.getMessage()));
+            }
+        }).start();
+    }
+
+    @FXML
+    public void handlePlayButton() {
+        Instance inst = instanceComboBox.getValue();
+        if (inst == null) {
+            System.err.println("Por favor crea o selecciona una instancia.");
+            return;
+        }
+        
+        String usernameInput = usernameField.getText();
+        if (usernameInput.isEmpty()) {
+            usernameInput = "PlayerLFZ";
+        }
+        prefs.put("lastUsername", usernameInput);
+        final String finalUsername = usernameInput;
+        
+        System.out.println("Jugando instancia: " + inst.getName());
+        File gameDir = FileManager.getGameDirectory();
+        
+        // Ocultar la ventana del launcher
+        javafx.stage.Stage stage = (javafx.stage.Stage) mainView.getScene().getWindow();
+        stage.hide();
+        
+        new Thread(() -> {
+            MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst);
+            
+            // Volver a mostrar la ventana cuando el juego se cierre
+            Platform.runLater(() -> {
+                stage.show();
+                System.out.println("Juego cerrado. Launcher restaurado.");
+            });
+        }).start();
+    }
+}

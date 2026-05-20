@@ -1,0 +1,92 @@
+package com.lfz.utils;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.File;
+import java.io.FileReader;
+import java.util.ArrayList;
+import java.util.List;
+
+public class VersionParser {
+
+    /**
+     * Lee el archivo .json de la versión y extrae la ruta de todas las librerías necesarias.
+     */
+    public static List<String> getLibraries(File gameDir, String version) throws Exception {
+        List<String> libPaths = new ArrayList<>();
+        File jsonFile = new File(gameDir, "versions/" + version + "/" + version + ".json");
+        
+        // Si no existe, lanzamos una alerta amigable
+        if (!jsonFile.exists()) {
+            throw new Exception("No se encontró: " + jsonFile.getAbsolutePath() + "\n(Pista: ¡Copia la carpeta 'versions' y 'libraries' de tu '.minecraft' a tu nueva carpeta '.lfzlauncher' para probar!)");
+        }
+
+        FileReader reader = new FileReader(jsonFile);
+        JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+        
+        // Leer el array de "libraries" típico de Mojang
+        if (root.has("libraries")) {
+            JsonArray libraries = root.getAsJsonArray("libraries");
+            for (JsonElement libElement : libraries) {
+                JsonObject lib = libElement.getAsJsonObject();
+                
+                String relativePath = null;
+                
+                // 1. Obtener de Downloads -> Artifact
+                if (lib.has("downloads") && lib.getAsJsonObject("downloads").has("artifact")) {
+                    JsonObject artifact = lib.getAsJsonObject("downloads").getAsJsonObject("artifact");
+                    if (artifact.has("path")) {
+                        relativePath = artifact.get("path").getAsString();
+                    }
+                } 
+                
+                // 2. Si no lo encontramos en path o no existe, derivarlo del "name"
+                if (relativePath == null && lib.has("name")) {
+                    String[] parts = lib.get("name").getAsString().split(":");
+                    if (parts.length >= 3) {
+                        String pkg = parts[0].replace('.', '/');
+                        String name = parts[1];
+                        String ver = parts[2];
+                        relativePath = pkg + "/" + name + "/" + ver + "/" + name + "-" + ver + ".jar";
+                    }
+                }
+                
+                if (relativePath != null) {
+                    File absoluteLibPath = new File(gameDir, "libraries/" + relativePath);
+                    libPaths.add(absoluteLibPath.getAbsolutePath());
+                }
+            }
+        }
+        
+        // Siempre hay que añadir el .jar principal del juego al final del classpath
+        // Corrección: El path correcto en la instalación oficial es versions/<version>/<version>.jar
+        File clientJar = new File(gameDir, "versions/" + version + "/" + version + ".jar");
+        
+        // Verificamos si este archivo principal no existe físicamente para alertar en consola
+        if (!clientJar.exists()) {
+            System.err.println("¡ALERTA!: Faltó copiar el archivo principal del juego: " + clientJar.getAbsolutePath());
+        }
+        
+        libPaths.add(clientJar.getAbsolutePath());
+        
+        return libPaths;
+    }
+    
+    /**
+     * Extrae el MainClass (la clase de arranque).
+     */
+    public static String getMainClass(File gameDir, String version) throws Exception {
+        File jsonFile = new File(gameDir, "versions/" + version + "/" + version + ".json");
+        if (!jsonFile.exists()) return "net.minecraft.client.main.Main";
+        
+        FileReader reader = new FileReader(jsonFile);
+        JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+        
+        if (root.has("mainClass")) {
+            return root.get("mainClass").getAsString();
+        }
+        return "net.minecraft.client.main.Main";
+    }
+}
