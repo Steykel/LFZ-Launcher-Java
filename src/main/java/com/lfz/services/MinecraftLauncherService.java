@@ -70,12 +70,21 @@ public class MinecraftLauncherService {
             
             command.add("-cp");
             
-            // Construir classpath. Si es Fabric, eliminamos duplicados como diferentes versiones de ASM
+            // Construir classpath. Si es Fabric, eliminamos duplicados como diferentes versiones de ASM.
+            // IMPORTANTE: Los JARs nativos de LWJGL (ej: lwjgl-glfw-3.4.1-natives-windows.jar)
+            // NO deben deduplicarse contra su JAR principal (lwjgl-glfw-3.4.1.jar) porque
+            // ambos son necesarios y viven en la misma carpeta de versión.
             java.util.Map<String, String> unicas = new java.util.LinkedHashMap<>();
             java.util.function.Consumer<String> addUniqueLib = (pathStr) -> {
                 File f = new File(pathStr);
                 String absolutePath = f.getAbsolutePath();
-                if (absolutePath.contains(File.separator + "libraries" + File.separator)) {
+                String fileName = f.getName().toLowerCase();
+
+                // Los JARs nativos (classifier) siempre obtienen su propia clave.
+                // Los JARs regulares se deduplicarán por directorio de artefacto para
+                // evitar conflictos de versión entre Vanilla y Fabric.
+                boolean esNativo = fileName.contains("-natives-");
+                if (!esNativo && absolutePath.contains(File.separator + "libraries" + File.separator)) {
                     File versionDir = f.getParentFile();
                     if (versionDir != null && versionDir.getParentFile() != null) {
                         File artifactDir = versionDir.getParentFile();
@@ -83,8 +92,10 @@ public class MinecraftLauncherService {
                         return;
                     }
                 }
+                // Nativos y JARs fuera de libraries → clave única = ruta completa
                 unicas.put(absolutePath, absolutePath);
             };
+
 
             List<String> libVanilla = VersionParser.getLibraries(gameDir, version);
             for(String vLib : libVanilla) addUniqueLib.accept(vLib);
