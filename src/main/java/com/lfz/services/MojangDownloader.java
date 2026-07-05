@@ -108,33 +108,27 @@ public class MojangDownloader {
             JsonArray libraries = versionData.getAsJsonArray("libraries");
             for (JsonElement libElement : libraries) {
                 JsonObject lib = libElement.getAsJsonObject();
-                if (lib.has("downloads") && lib.getAsJsonObject("downloads").has("artifact")) {
-                    JsonObject artifact = lib.getAsJsonObject("downloads").getAsJsonObject("artifact");
-                    if (artifact.has("url")) {
-                        String libUrl = artifact.get("url").getAsString();
-                        String relativePath = null;
-                        
-                        if (artifact.has("path")) {
-                            relativePath = artifact.get("path").getAsString();
-                        } else if (lib.has("name")) {
-                            String[] parts = lib.get("name").getAsString().split(":");
-                            if (parts.length >= 3) {
-                                String pkg = parts[0].replace('.', '/');
-                                relativePath = pkg + "/" + parts[1] + "/" + parts[2] + "/" + parts[1] + "-" + parts[2] + ".jar";
-                            }
-                        }
-                        
-                        if (relativePath != null) {
-                            File targetFile = new File(gameDir, "libraries/" + relativePath);
-                            if (!targetFile.exists()) {
-                                targetFile.getParentFile().mkdirs();
-                                System.out.println("  -> Bajando libreria: " + targetFile.getName());
-                                try (java.io.InputStream in = new java.net.URL(libUrl).openStream()) {
-                                    java.nio.file.Files.copy(in, targetFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                                } catch (Exception e) {
-                                    System.err.println("  -> Error menor bajando: " + targetFile.getName());
-                                }
-                            }
+                if (lib.has("downloads")) {
+                    JsonObject downloads = lib.getAsJsonObject("downloads");
+
+                    // --- Artifact principal ---
+                    if (downloads.has("artifact")) {
+                        JsonObject artifact = downloads.getAsJsonObject("artifact");
+                        downloadLibEntry(gameDir, artifact);
+                    }
+
+                    // --- Nativos de LWJGL 3 (classifiers) ---
+                    // Minecraft 1.19+ los necesita en el classpath para cargar .dll/.so
+                    if (downloads.has("classifiers")) {
+                        JsonObject classifiers = downloads.getAsJsonObject("classifiers");
+                        String osName = System.getProperty("os.name", "").toLowerCase();
+                        String nativeKey;
+                        if (osName.contains("win"))       nativeKey = "natives-windows";
+                        else if (osName.contains("mac"))  nativeKey = "natives-osx";
+                        else                              nativeKey = "natives-linux";
+
+                        if (classifiers.has(nativeKey)) {
+                            downloadLibEntry(gameDir, classifiers.getAsJsonObject(nativeKey));
                         }
                     }
                 }
@@ -142,5 +136,27 @@ public class MojangDownloader {
         }
 
         System.out.println("¡Todo el ecosistema base descargado con éxito desde Mojang!");
+    }
+
+    /**
+     * Descarga una entrada de librería (artifact o classifier) si aún no existe en disco.
+     */
+    private static void downloadLibEntry(File gameDir, JsonObject entry) {
+        if (entry == null || !entry.has("url")) return;
+        String libUrl = entry.get("url").getAsString();
+        String relativePath = entry.has("path") ? entry.get("path").getAsString() : null;
+        if (relativePath == null) return;
+
+        File targetFile = new File(gameDir, "libraries/" + relativePath);
+        if (!targetFile.exists()) {
+            targetFile.getParentFile().mkdirs();
+            System.out.println("  -> Bajando libreria: " + targetFile.getName());
+            try (java.io.InputStream in = new java.net.URL(libUrl).openStream()) {
+                java.nio.file.Files.copy(in, targetFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception e) {
+                System.err.println("  -> Error menor bajando: " + targetFile.getName());
+            }
+        }
+
     }
 }

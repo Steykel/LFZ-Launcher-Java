@@ -36,6 +36,15 @@ public class MinecraftLauncherService {
                         Files.copy(in, fjson.toPath(), StandardCopyOption.REPLACE_EXISTING);
                     }
                 }
+
+                // Fabric necesita que el JAR vanilla exista como 'fabric-VERSION.jar' en su carpeta.
+                // De lo contrario el classpath apunta a un archivo inexistente y crashea.
+                File vanillaJar = new File(gameDir, "versions/" + version + "/" + version + ".jar");
+                File fabricJar  = new File(reqDir, finalVersionId + ".jar");
+                if (vanillaJar.exists() && !fabricJar.exists()) {
+                    System.out.println("Copiando JAR vanilla como base de Fabric...");
+                    Files.copy(vanillaJar.toPath(), fabricJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
                 
                 // Tambien descargar las libs de fabric
                 FabricLibDownloader.download(gameDir, finalVersionId);
@@ -47,11 +56,17 @@ public class MinecraftLauncherService {
             List<String> command = new ArrayList<>();
             command.add(findBestJavaExecutable());
             command.add("-Xmx" + instance.getRam());
-            
-            // Nativos (usamos la version vanilla incluso si es fabric)
+
+            // LWJGL 3 (Minecraft 1.19+) usa acceso nativo restringido en Java 17+.
+            // Sin este flag, Java 25 bloquea la carga de .dll/.so y crashea con NoClassDefFoundError.
+            command.add("--enable-native-access=ALL-UNNAMED");
+
+            // Nativos: tanto java.library.path como org.lwjgl.librarypath son necesarios
+            // porque LWJGL 3 consulta su propia propiedad primero.
             File nativesDir = new File(gameDir, "versions/" + version + "/natives");
             if (!nativesDir.exists()) nativesDir.mkdirs();
             command.add("-Djava.library.path=" + nativesDir.getAbsolutePath());
+            command.add("-Dorg.lwjgl.librarypath=" + nativesDir.getAbsolutePath());
             
             command.add("-cp");
             

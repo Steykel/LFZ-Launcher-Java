@@ -57,6 +57,36 @@ public class VersionParser {
                     File absoluteLibPath = new File(gameDir, "libraries/" + relativePath);
                     libPaths.add(absoluteLibPath.getAbsolutePath());
                 }
+
+                // 3. LWJGL 3 (Minecraft 1.19+): Los nativos vienen en JARs separados
+                //    (ej: lwjgl-3.4.1-natives-windows.jar) listados bajo "classifiers".
+                //    Deben estar en el classpath para que Class.forName los encuentre.
+                if (lib.has("downloads")) {
+                    JsonObject downloads = lib.getAsJsonObject("downloads");
+                    if (downloads.has("classifiers")) {
+                        JsonObject classifiers = downloads.getAsJsonObject("classifiers");
+                        // Seleccionar la clave de nativo correcta según el SO
+                        String osName = System.getProperty("os.name", "").toLowerCase();
+                        String nativeKey;
+                        if (osName.contains("win")) {
+                            nativeKey = "natives-windows";
+                        } else if (osName.contains("mac")) {
+                            nativeKey = "natives-osx";
+                        } else {
+                            nativeKey = "natives-linux";
+                        }
+                        if (classifiers.has(nativeKey)) {
+                            JsonObject nativeArtifact = classifiers.getAsJsonObject(nativeKey);
+                            if (nativeArtifact.has("path")) {
+                                File nativeJar = new File(gameDir, "libraries/" + nativeArtifact.get("path").getAsString());
+                                if (nativeJar.exists()) {
+                                    libPaths.add(nativeJar.getAbsolutePath());
+                                }
+                            }
+                        }
+                    }
+                }
+
             }
         }
         
