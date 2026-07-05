@@ -27,9 +27,6 @@ public class Main extends Application {
             System.out.println("No se pudo cargar el icono: " + e.getMessage());
         }
         
-        // Evita que JavaFX muera en segundo plano cuando ocultamos la ventana
-        javafx.application.Platform.setImplicitExit(false);
-        
         // Asegura que al cerrar manualmente con la "X" el proceso se termine
         stage.setOnCloseRequest(event -> {
             javafx.application.Platform.exit();
