@@ -45,7 +45,7 @@ public class MinecraftLauncherService {
             if (!instanceDir.exists()) instanceDir.mkdirs();
 
             List<String> command = new ArrayList<>();
-            command.add("java");
+            command.add(findBestJavaExecutable());
             command.add("-Xmx" + instance.getRam());
             
             // Nativos (usamos la version vanilla incluso si es fabric)
@@ -121,6 +121,137 @@ public class MinecraftLauncherService {
 
         } catch (Exception e) {
             e.printStackTrace();
+        }
+    }
+
+    /**
+     * Encuentra el mejor ejecutable de Java disponible en el sistema.
+     * Da prioridad a versiones más nuevas y evita usar el mismo JDK con el
+     * que VS Code ejecuta el launcher, que puede ser demasiado antiguo para
+     * lanzar versiones recientes de Minecraft.
+     */
+    private static String findBestJavaExecutable() {
+        // 1. Intentar con el JVM actual (puede ser el de VS Code, ej: JDK 21)
+        String currentJavaHome = System.getProperty("java.home");
+        int currentMajor = parseMajorJavaVersion(System.getProperty("java.version"));
+        System.out.println("[Launcher] JVM actual: " + currentJavaHome + " (Java " + currentMajor + ")");
+
+        String bestPath = null;
+        int bestVersion = 0;
+
+        // 2. Buscar en directorios comunes de instalación de JDK en Windows
+        String[] searchRoots = {
+            "C:\\Program Files\\Eclipse Adoptium",
+            "C:\\Program Files\\Microsoft",
+            "C:\\Program Files\\Java",
+            "C:\\Program Files\\Zulu",
+            "C:\\Program Files\\BellSoft",
+            "C:\\Program Files\\SapMachine",
+        };
+
+        for (String root : searchRoots) {
+            File rootDir = new File(root);
+            if (!rootDir.exists()) continue;
+            File[] jdkDirs = rootDir.listFiles(f -> f.isDirectory());
+            if (jdkDirs == null) continue;
+            for (File jdkDir : jdkDirs) {
+                File javaExe = new File(jdkDir, "bin\\java.exe");
+                if (!javaExe.exists()) continue;
+                int ver = getJavaMajorVersionFromExe(javaExe.getAbsolutePath());
+                System.out.println("[Launcher] Java encontrado: " + javaExe.getAbsolutePath() + " (Java " + ver + ")");
+                if (ver >= 17 && ver > bestVersion) {
+                    bestVersion = ver;
+                    bestPath = javaExe.getAbsolutePath();
+                }
+            }
+        }
+
+        // 3. Buscar en el PATH del sistema (variables de entorno originales)
+        //    Saltamos el directorio del JVM actual para no volver a encontrar el mismo.
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv != null) {
+            for (String dir : pathEnv.split(File.pathSeparator)) {
+                File javaExe = new File(dir.trim(), "java.exe");
+                if (!javaExe.exists()) javaExe = new File(dir.trim(), "java");
+                if (!javaExe.exists()) continue;
+                // Saltar si apunta al mismo java.home del JVM actual
+                if (currentJavaHome != null && javaExe.getAbsolutePath().startsWith(currentJavaHome)) continue;
+                int ver = getJavaMajorVersionFromExe(javaExe.getAbsolutePath());
+                System.out.println("[Launcher] Java en PATH: " + javaExe.getAbsolutePath() + " (Java " + ver + ")");
+                if (ver >= 17 && ver > bestVersion) {
+                    bestVersion = ver;
+                    bestPath = javaExe.getAbsolutePath();
+                }
+            }
+        }
+
+        // 4. Si encontramos algo mejor que el JVM actual, usarlo
+        if (bestPath != null && bestVersion > currentMajor) {
+            System.out.println("[Launcher] Usando Java " + bestVersion + " para Minecraft: " + bestPath);
+            return bestPath;
+        }
+
+        // 5. Si el JVM actual ya es suficiente (>= 17), usarlo directamente por ruta absoluta
+        if (currentMajor >= 17 && currentJavaHome != null) {
+            String path = currentJavaHome + File.separator + "bin" + File.separator + "java.exe";
+            if (new File(path).exists()) {
+                System.out.println("[Launcher] Usando JVM actual: " + path);
+                return path;
+            }
+        }
+
+        // 6. Fallback: usar 'java' del PATH (comportamiento original)
+        System.out.println("[Launcher] Fallback: usando 'java' del PATH");
+        return "java";
+    }
+
+    /**
+     * Obtiene la versión mayor de un ejecutable de Java dado su ruta.
+     * Ejecuta 'java -version' y parsea la salida.
+     */
+    private static int getJavaMajorVersionFromExe(String javaPath) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder(javaPath, "-version");
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                // Formato: openjdk version "25.0.3" o java version "1.8.0_311"
+                if (line.contains("version")) {
+                    int start = line.indexOf('"');
+                    int end = line.lastIndexOf('"');
+                    if (start >= 0 && end > start) {
+                        String ver = line.substring(start + 1, end);
+                        return parseMajorJavaVersion(ver);
+                    }
+                }
+            }
+            p.waitFor();
+        } catch (Exception e) {
+            // Ignorar silenciosamente
+        }
+        return 0;
+    }
+
+    /**
+     * Parsea la versión mayor de un string de versión Java.
+     * Maneja formatos "1.8.x" (Java 8) y "17.x" / "25.x" (Java 17+).
+     */
+    private static int parseMajorJavaVersion(String version) {
+        if (version == null) return 0;
+        try {
+            // Quitar sufijos como "-ea", "+9", etc.
+            version = version.split("[+\\-]")[0];
+            String[] parts = version.split("\\.");
+            int major = Integer.parseInt(parts[0]);
+            // Formato antiguo: "1.8.x" -> Java 8
+            if (major == 1 && parts.length > 1) {
+                return Integer.parseInt(parts[1]);
+            }
+            return major;
+        } catch (Exception e) {
+            return 0;
         }
     }
 }
