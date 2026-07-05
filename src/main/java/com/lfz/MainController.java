@@ -337,10 +337,19 @@ public class MainController {
         
         System.out.println("Jugando instancia: " + inst.getName());
         File gameDir = FileManager.getGameDirectory();
+
+        // Ocultar la ventana del launcher
+        javafx.stage.Stage stage = (javafx.stage.Stage) mainView.getScene().getWindow();
+        stage.hide();
         
         new Thread(() -> {
             MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst);
-            Platform.runLater(() -> System.out.println("Juego cerrado."));
+            
+            // Volver a mostrar la ventana cuando el juego se cierre
+            Platform.runLater(() -> {
+                stage.show();
+                System.out.println("Juego cerrado. Launcher restaurado.");
+            });
         }).start();
     }
 }
