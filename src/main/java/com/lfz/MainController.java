@@ -120,6 +120,13 @@ public class MainController {
         
         String lastUser = prefs.get("lastUsername", "PlayerLFZ");
         usernameField.setText(lastUser);
+
+        // Guardar la instancia seleccionada en prefs cada vez que el usuario la cambia
+        instanceComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                prefs.put("lastInstance", newVal.getName());
+            }
+        });
         
         loadInstances();
         
@@ -140,7 +147,16 @@ public class MainController {
         instanceComboBox.getItems().clear();
         instanceComboBox.getItems().addAll(instances);
         if (!instances.isEmpty()) {
-            instanceComboBox.getSelectionModel().select(0);
+            // Restaurar la última instancia seleccionada; si no existe, seleccionar la primera
+            String lastInstName = prefs.get("lastInstance", null);
+            Instance toSelect = null;
+            if (lastInstName != null) {
+                toSelect = instances.stream()
+                    .filter(i -> i.getName().equals(lastInstName))
+                    .findFirst()
+                    .orElse(null);
+            }
+            instanceComboBox.getSelectionModel().select(toSelect != null ? toSelect : instances.get(0));
         }
     }
 
