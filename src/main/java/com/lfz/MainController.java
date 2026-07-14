@@ -49,6 +49,7 @@ public class MainController {
     @FXML private ListView<ModResult> apiModsList;
     @FXML private TextField searchModField;
     @FXML private Label editStatusLabel;
+    @FXML private Button installModButton;
     
     private Preferences prefs = Preferences.userNodeForPackage(MainController.class);
 
@@ -72,18 +73,22 @@ public class MainController {
         });
 
         apiModsList.setCellFactory(param -> new ListCell<ModResult>() {
-            private HBox hbox = new HBox(10);
-            private ImageView imageView = new ImageView();
-            private Label label = new Label();
-            
+            private final HBox hbox = new HBox(10);
+            private final ImageView imageView = new ImageView();
+            private final Label nameLabel = new Label();
+            private final Label installedBadge = new Label("\u2713 Instalado");
+            private final Region spacer = new Region();
+
             {
                 hbox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
                 imageView.setFitHeight(32);
                 imageView.setFitWidth(32);
-                label.setStyle("-fx-text-fill: white;");
-                hbox.getChildren().addAll(imageView, label);
+                nameLabel.setStyle("-fx-text-fill: white;");
+                installedBadge.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+                HBox.setHgrow(spacer, javafx.scene.layout.Priority.ALWAYS);
+                hbox.getChildren().addAll(imageView, nameLabel, spacer, installedBadge);
             }
-            
+
             @Override
             protected void updateItem(ModResult item, boolean empty) {
                 super.updateItem(item, empty);
@@ -91,7 +96,26 @@ public class MainController {
                     setText(null);
                     setGraphic(null);
                 } else {
-                    label.setText(item.name);
+                    nameLabel.setText(item.name);
+
+                    // Comprobar si el mod ya está instalado
+                    Instance currentInst = instanceComboBox.getValue();
+                    boolean installed = currentInst != null &&
+                        ModManagerService.isModrinthModInstalled(currentInst.getName(), item.id);
+
+                    if (installed) {
+                        setStyle("-fx-background-color: #111111;");
+                        nameLabel.setStyle("-fx-text-fill: #555555;");
+                        installedBadge.setVisible(true);
+                        installedBadge.setManaged(true);
+                    } else {
+                        setStyle("");
+                        nameLabel.setStyle("-fx-text-fill: white;");
+                        installedBadge.setVisible(false);
+                        installedBadge.setManaged(false);
+                    }
+
+                    // Cargar icono
                     if (item.iconUrl != null && !item.iconUrl.isEmpty()) {
                         String finalUrl = item.iconUrl;
                         if (finalUrl.endsWith(".webp")) {
@@ -107,6 +131,25 @@ public class MainController {
                         imageView.setImage(null);
                     }
                     setGraphic(hbox);
+                }
+            }
+        });
+
+        // Actualizar el botón de instalar cuando cambia la selección de la lista
+        apiModsList.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal == null) {
+                installModButton.setText("Instalar Seleccionado");
+                installModButton.setStyle("");
+            } else {
+                Instance inst = instanceComboBox.getValue();
+                boolean installed = inst != null &&
+                    ModManagerService.isModrinthModInstalled(inst.getName(), newVal.id);
+                if (installed) {
+                    installModButton.setText("\u2713 Ya instalado");
+                    installModButton.setStyle("-fx-background-color: #2a2a2a; -fx-text-fill: #666666; -fx-cursor: default;");
+                } else {
+                    installModButton.setText("Instalar Seleccionado");
+                    installModButton.setStyle("");
                 }
             }
         });
@@ -316,6 +359,12 @@ public class MainController {
         Instance inst = instanceComboBox.getValue();
         ModResult mod = apiModsList.getSelectionModel().getSelectedItem();
         if (inst == null || mod == null) return;
+
+        // Si ya está instalado, no repetir la descarga
+        if (ModManagerService.isModrinthModInstalled(inst.getName(), mod.id)) {
+            editStatusLabel.setText("Este mod ya está instalado.");
+            return;
+        }
         
         editStatusLabel.setText("Instalando " + mod.name + "...");
         Path modsDir = ModManagerService.getModsDirectory(inst.getName()).toPath();
@@ -326,8 +375,14 @@ public class MainController {
                     Platform.runLater(() -> editStatusLabel.setText(msg));
                 });
                 Platform.runLater(() -> {
+                    // Registrar como instalado y refrescar la lista
+                    ModManagerService.markModrinthInstalled(inst.getName(), mod.id);
                     editStatusLabel.setText("Instalado correctamente.");
-                    reloadLocalMods(); // Actualizamos la tab local
+                    reloadLocalMods();
+                    apiModsList.refresh(); // Actualizar celdas para mostrar estado instalado
+                    // Actualizar el botón
+                    installModButton.setText("\u2713 Ya instalado");
+                    installModButton.setStyle("-fx-background-color: #2a2a2a; -fx-text-fill: #666666; -fx-cursor: default;");
                 });
             } catch (Exception e) {
                 e.printStackTrace();

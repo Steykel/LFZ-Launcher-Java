@@ -111,7 +111,7 @@
                         <Button text="Buscar" onAction="#searchModsApi" styleClass="play-button" style="-fx-padding: 5px 10px;" />
                     </HBox>
                     <ListView fx:id="apiModsList" minHeight="150" VBox.vgrow="ALWAYS" styleClass="combo-box" />
-                    <Button text="Instalar Seleccionado" onAction="#installSelectedMod" styleClass="play-button" maxWidth="Infinity" />
+                    <Button fx:id="installModButton" text="Instalar Seleccionado" onAction="#installSelectedMod" styleClass="play-button" maxWidth="Infinity" />
                 </VBox>
             </Tab>
         </TabPane>

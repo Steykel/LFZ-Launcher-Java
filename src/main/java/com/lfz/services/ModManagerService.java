@@ -63,4 +63,41 @@ public class ModManagerService {
     public static void deleteMod(LocalMod mod) {
         mod.file.delete();
     }
+
+    // ---- Seguimiento de mods instalados desde Modrinth ----
+
+    private static File getTrackingFile(String instanceName) {
+        return new File(getModsDirectory(instanceName), ".installed_ids");
+    }
+
+    /**
+     * Comprueba si un mod de Modrinth (por su project_id) ya está instalado
+     * en la instancia indicada.
+     */
+    public static boolean isModrinthModInstalled(String instanceName, String modId) {
+        File tracking = getTrackingFile(instanceName);
+        if (!tracking.exists()) return false;
+        try {
+            for (String line : java.nio.file.Files.readAllLines(tracking.toPath())) {
+                if (line.trim().equals(modId)) return true;
+            }
+        } catch (Exception e) { /* ignorar */ }
+        return false;
+    }
+
+    /**
+     * Registra un project_id de Modrinth como instalado en la instancia.
+     */
+    public static void markModrinthInstalled(String instanceName, String modId) {
+        if (isModrinthModInstalled(instanceName, modId)) return;
+        File tracking = getTrackingFile(instanceName);
+        try {
+            java.nio.file.Files.write(
+                tracking.toPath(),
+                (modId + System.lineSeparator()).getBytes(),
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.APPEND
+            );
+        } catch (Exception e) { e.printStackTrace(); }
+    }
 }
