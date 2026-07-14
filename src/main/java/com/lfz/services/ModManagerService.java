@@ -71,18 +71,43 @@ public class ModManagerService {
     }
 
     /**
-     * Comprueba si un mod de Modrinth (por su project_id) ya está instalado
-     * en la instancia indicada.
+     * Comprueba si un mod de Modrinth ya está instalado. Usa dos métodos:
+     * 1. Archivo de seguimiento (.installed_ids) para mods instalados con este launcher.
+     * 2. Coincidencia por nombre de archivo para mods instalados manualmente o antes
+     *    de que existiera el sistema de seguimiento.
+     *
+     * @param modName Nombre del mod (ej. "Sodium"). Puede ser null para omitir la búsqueda por archivo.
      */
-    public static boolean isModrinthModInstalled(String instanceName, String modId) {
+    public static boolean isModrinthModInstalled(String instanceName, String modId, String modName) {
+        // Método 1: archivo de seguimiento
         File tracking = getTrackingFile(instanceName);
-        if (!tracking.exists()) return false;
-        try {
-            for (String line : java.nio.file.Files.readAllLines(tracking.toPath())) {
-                if (line.trim().equals(modId)) return true;
+        if (tracking.exists()) {
+            try {
+                for (String line : java.nio.file.Files.readAllLines(tracking.toPath())) {
+                    if (line.trim().equals(modId)) return true;
+                }
+            } catch (Exception e) { /* ignorar */ }
+        }
+
+        // Método 2: buscar por nombre de archivo (fallback para mods preexistentes)
+        if (modName != null && !modName.isEmpty()) {
+            // Normalizar: "Sodium Extra" -> "sodiumextra"
+            String norm = modName.toLowerCase().replaceAll("[^a-z0-9]", "");
+            File[] files = getModsDirectory(instanceName).listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    String fn = f.getName().toLowerCase().replaceAll("[^a-z0-9]", "");
+                    // Comprobar si el archivo empieza con el nombre normalizado del mod
+                    if (fn.startsWith(norm)) return true;
+                }
             }
-        } catch (Exception e) { /* ignorar */ }
+        }
         return false;
+    }
+
+    /** Sobrecar ga sin modName (solo revisa el archivo de seguimiento). */
+    public static boolean isModrinthModInstalled(String instanceName, String modId) {
+        return isModrinthModInstalled(instanceName, modId, null);
     }
 
     /**

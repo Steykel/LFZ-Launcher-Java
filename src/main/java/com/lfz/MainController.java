@@ -101,7 +101,7 @@ public class MainController {
                     // Comprobar si el mod ya está instalado
                     Instance currentInst = instanceComboBox.getValue();
                     boolean installed = currentInst != null &&
-                        ModManagerService.isModrinthModInstalled(currentInst.getName(), item.id);
+                        ModManagerService.isModrinthModInstalled(currentInst.getName(), item.id, item.name);
 
                     if (installed) {
                         setStyle("-fx-background-color: #111111;");
@@ -143,7 +143,7 @@ public class MainController {
             } else {
                 Instance inst = instanceComboBox.getValue();
                 boolean installed = inst != null &&
-                    ModManagerService.isModrinthModInstalled(inst.getName(), newVal.id);
+                    ModManagerService.isModrinthModInstalled(inst.getName(), newVal.id, newVal.name);
                 if (installed) {
                     installModButton.setText("\u2713 Ya instalado");
                     installModButton.setStyle("-fx-background-color: #2a2a2a; -fx-text-fill: #666666; -fx-cursor: default;");
@@ -361,7 +361,7 @@ public class MainController {
         if (inst == null || mod == null) return;
 
         // Si ya está instalado, no repetir la descarga
-        if (ModManagerService.isModrinthModInstalled(inst.getName(), mod.id)) {
+        if (ModManagerService.isModrinthModInstalled(inst.getName(), mod.id, mod.name)) {
             editStatusLabel.setText("Este mod ya está instalado.");
             return;
         }
