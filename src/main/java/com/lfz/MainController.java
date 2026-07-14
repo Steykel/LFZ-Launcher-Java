@@ -314,20 +314,13 @@ public class MainController {
     }
 
     @FXML
-    public void toggleSelectedMod() {
-        LocalMod mod = localModsList.getSelectionModel().getSelectedItem();
-        if (mod != null) {
-            ModManagerService.toggleMod(mod);
-            reloadLocalMods();
-        }
-    }
-
-    @FXML
     public void deleteSelectedMod() {
         LocalMod mod = localModsList.getSelectionModel().getSelectedItem();
         if (mod != null) {
             ModManagerService.deleteMod(mod);
             reloadLocalMods();
+            // Refrescar la lista de Modrinth para que el mod vuelva a aparecer como "no instalado"
+            apiModsList.refresh();
         }
     }
 

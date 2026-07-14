@@ -22,7 +22,7 @@ public class ModManagerService {
         
         @Override
         public String toString() {
-            return (enabled ? "[ON] " : "[OFF] ") + name;
+            return name;
         }
     }
 
