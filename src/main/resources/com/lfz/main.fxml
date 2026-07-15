@@ -82,9 +82,9 @@
 
                 <Button onAction="#handlePlayButton" styleClass="play-button-mockup">
                     <graphic>
-                        <VBox alignment="CENTER" spacing="5">
-                            <SVGPath content="M8 5v14l11-7z" fill="white" scaleX="3" scaleY="3" style="-fx-translate-y: -10;" />
-                            <Label text="JUGAR" style="-fx-text-fill: white; -fx-font-size: 26px; -fx-font-weight: 900;" />
+                        <VBox alignment="CENTER" spacing="0">
+                            <SVGPath content="M8 5v14l11-7z" fill="white" scaleX="2.5" scaleY="2.5" style="-fx-translate-y: -5;" />
+                            <Label text="JUGAR" style="-fx-text-fill: white; -fx-font-size: 26px; -fx-font-weight: 900; -fx-translate-y: 5;" />
                         </VBox>
                     </graphic>
                 </Button>
