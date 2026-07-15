@@ -31,6 +31,7 @@ public class MainController {
     
     @FXML private TextField usernameField;
     @FXML private ComboBox<Instance> instanceComboBox;
+    @FXML private Label mainInstanceNameLabel;
     
     @FXML private TextField newInstName;
     @FXML private RadioButton radioVanilla;
@@ -164,10 +165,15 @@ public class MainController {
         String lastUser = prefs.get("lastUsername", "PlayerLFZ");
         usernameField.setText(lastUser);
 
-        // Guardar la instancia seleccionada en prefs cada vez que el usuario la cambia
+        // Guardar la instancia seleccionada en prefs cada vez que el usuario la cambia y actualizar el label
         instanceComboBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
                 prefs.put("lastInstance", newVal.getName());
+                if (mainInstanceNameLabel != null) {
+                    mainInstanceNameLabel.setText(newVal.getName() + " (" + newVal.getVersion() + ")");
+                }
+            } else if (mainInstanceNameLabel != null) {
+                mainInstanceNameLabel.setText("-");
             }
         });
         
