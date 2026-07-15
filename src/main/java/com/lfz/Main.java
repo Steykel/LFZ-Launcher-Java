@@ -17,7 +17,7 @@ public class Main extends Application {
         Parent root = loader.load();
 
         // Creamos la ventana de 850x750
-        Scene scene = new Scene(root, 850, 750);
+        Scene scene = new Scene(root, 1024, 600);
         
         stage.setTitle("LFZ Launcher (Java Edition)");
         

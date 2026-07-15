@@ -5,46 +5,66 @@
 <?import javafx.scene.image.Image?>
 <?import javafx.geometry.Insets?>
 
-<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.lfz.MainController" stylesheets="@styles.css" styleClass="root-pane" alignment="CENTER" spacing="20" prefWidth="560" prefHeight="760">
-    <padding>
-        <Insets top="30" right="40" bottom="30" left="40"/>
-    </padding>
+<StackPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.lfz.MainController" stylesheets="@styles.css" styleClass="root-pane" prefWidth="1024" prefHeight="600">
 
-    <!-- Logo Section -->
-    <VBox alignment="CENTER" spacing="5">
-        <ImageView fitWidth="120" fitHeight="120" preserveRatio="true">
-            <image>
-                <Image url="@images/logo.png"/>
-            </image>
-        </ImageView>
-        <Label text="LFZ" styleClass="title-label" style="-fx-text-fill: #E63946;" />
-        <Label text="L A U N C H E R" styleClass="input-label" style="-fx-font-size: 13px; -fx-text-fill: #7070a0;" />
-    </VBox>
-    
-    <!-- Main Menu View -->
-    <VBox alignment="CENTER" spacing="15" maxWidth="350" fx:id="mainView">
-        <VBox spacing="5" alignment="CENTER_LEFT">
-            <Label text="NOMBRE DE JUGADOR" styleClass="input-label" />
-            <TextField fx:id="usernameField" promptText="PlayerLFZ" text="PlayerLFZ" styleClass="text-input" prefWidth="350" />
-        </VBox>
+    <!-- Base Layout (Side-by-Side) -->
+    <HBox fx:id="mainView">
         
-        <VBox spacing="5" alignment="CENTER_LEFT">
-            <Label text="SELECCIONA INSTANCIA" styleClass="input-label" />
-            <HBox spacing="10" alignment="CENTER_LEFT">
-                <ComboBox fx:id="instanceComboBox" prefWidth="180" styleClass="combo-box" promptText="Ninguna instancia..." />
-                <Button text="Nuevo" onAction="#showCreateInstance" styleClass="secondary-button" prefWidth="75"/>
-                <Button text="Editar" onAction="#showEditInstance" styleClass="secondary-button" prefWidth="75"/>
-            </HBox>
+        <!-- Sidebar (Left, ~35%) -->
+        <VBox styleClass="sidebar" prefWidth="360" minWidth="360" alignment="TOP_CENTER" spacing="25">
+            <padding>
+                <Insets top="40" right="30" bottom="30" left="30"/>
+            </padding>
+            
+            <!-- Logo Section -->
+            <VBox alignment="CENTER" spacing="5">
+                <ImageView fitWidth="110" fitHeight="110" preserveRatio="true">
+                    <image>
+                        <Image url="@images/logo.png"/>
+                    </image>
+                </ImageView>
+                <Label text="LFZ" styleClass="title-label" style="-fx-text-fill: #E63946; -fx-font-size: 36px;" />
+                <Label text="L A U N C H E R" styleClass="input-label" style="-fx-font-size: 12px; -fx-text-fill: #7070a0;" />
+            </VBox>
+
+            <Region VBox.vgrow="ALWAYS" />
+
+            <!-- User & Instance Controls -->
+            <VBox spacing="20">
+                <VBox spacing="5" alignment="CENTER_LEFT">
+                    <Label text="NOMBRE DE JUGADOR" styleClass="input-label" />
+                    <TextField fx:id="usernameField" promptText="PlayerLFZ" text="PlayerLFZ" styleClass="text-input" prefWidth="300" />
+                </VBox>
+                
+                <VBox spacing="5" alignment="CENTER_LEFT">
+                    <Label text="SELECCIONA INSTANCIA" styleClass="input-label" />
+                    <ComboBox fx:id="instanceComboBox" prefWidth="300" styleClass="combo-box" promptText="Ninguna instancia..." />
+                    <HBox spacing="10" alignment="CENTER_LEFT" style="-fx-padding: 5 0 0 0;">
+                        <Button text="Nueva Instancia" onAction="#showCreateInstance" styleClass="secondary-button" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
+                        <Button text="Editar" onAction="#showEditInstance" styleClass="secondary-button" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
+                    </HBox>
+                </VBox>
+            </VBox>
+            
+            <Region VBox.vgrow="ALWAYS" />
+            <Label text="v1.0.0" style="-fx-text-fill: #555577; -fx-font-size: 10px;" />
         </VBox>
 
-        <Region prefHeight="20" />
+        <!-- Main Content Area (Right, 65%) -->
+        <StackPane styleClass="main-area" HBox.hgrow="ALWAYS">
+            <padding>
+                <Insets right="50" bottom="50" />
+            </padding>
+            <!-- Large Play Button placed in the bottom right corner -->
+            <Button text="JUGAR MINECRAFT" onAction="#handlePlayButton" styleClass="play-button-large" StackPane.alignment="BOTTOM_RIGHT" />
+        </StackPane>
         
-        <Button text="JUGAR MINECRAFT" onAction="#handlePlayButton" styleClass="play-button" prefWidth="350"/>
-    </VBox>
+    </HBox>
 
-    <!-- Create Instance View -->
+    <!-- Create Instance Modal View -->
     <VBox alignment="CENTER" spacing="15" maxWidth="370" fx:id="createView" visible="false" managed="false"
-          style="-fx-background-color: rgba(8, 8, 22, 0.88); -fx-padding: 28; -fx-background-radius: 14px; -fx-border-color: rgba(231, 57, 70, 0.28); -fx-border-radius: 14px; -fx-border-width: 1px; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.95), 50, 0, 0, 12);">
+          style="-fx-background-color: rgba(8, 8, 22, 0.95); -fx-padding: 28; -fx-background-radius: 14px; -fx-border-color: rgba(231, 57, 70, 0.28); -fx-border-radius: 14px; -fx-border-width: 1px; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.95), 50, 0, 0, 12);"
+          StackPane.alignment="CENTER">
         <Label text="NUEVA INSTANCIA" styleClass="title-label" style="-fx-font-size: 20px; -fx-effect: none;" />
         
         <VBox spacing="5" alignment="CENTER_LEFT">
@@ -78,9 +98,10 @@
         </HBox>
     </VBox>
 
-    <!-- Edit Instance View -->
+    <!-- Edit Instance Modal View -->
     <VBox alignment="CENTER" spacing="15" maxWidth="460" fx:id="editView" visible="false" managed="false"
-          style="-fx-background-color: rgba(8, 8, 22, 0.88); -fx-padding: 28; -fx-background-radius: 14px; -fx-border-color: rgba(231, 57, 70, 0.28); -fx-border-radius: 14px; -fx-border-width: 1px; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.95), 50, 0, 0, 12);">
+          style="-fx-background-color: rgba(8, 8, 22, 0.95); -fx-padding: 28; -fx-background-radius: 14px; -fx-border-color: rgba(231, 57, 70, 0.28); -fx-border-radius: 14px; -fx-border-width: 1px; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.95), 50, 0, 0, 12);"
+          StackPane.alignment="CENTER">
         <Label text="EDITAR INSTANCIA" styleClass="title-label" style="-fx-font-size: 20px; -fx-effect: dropshadow(gaussian, rgba(231,57,70,0.6), 15, 0.2, 0, 0);" />
         <Label fx:id="editInstNameLabel" styleClass="input-label" style="-fx-font-size: 15px; -fx-text-fill: #c0c0e0;" />
 
@@ -124,4 +145,4 @@
             <Button text="Cerrar y Guardar" onAction="#saveEditInstance" styleClass="play-button" style="-fx-font-size: 14px; -fx-padding: 8px 15px;" prefWidth="160" />
         </HBox>
     </VBox>
-</VBox>
+</StackPane>
