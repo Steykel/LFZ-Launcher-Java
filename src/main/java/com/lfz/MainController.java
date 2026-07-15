@@ -26,7 +26,7 @@ import java.util.prefs.Preferences;
 
 public class MainController {
     
-    @FXML private VBox mainView;
+    @FXML private HBox mainView;
     @FXML private VBox createView;
     
     @FXML private TextField usernameField;
