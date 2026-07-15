@@ -5,7 +5,7 @@
 <?import javafx.scene.image.Image?>
 <?import javafx.geometry.Insets?>
 
-<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.lfz.MainController" stylesheets="@styles.css" styleClass="root-pane" alignment="CENTER" spacing="25" prefWidth="550" prefHeight="750">
+<VBox xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.lfz.MainController" stylesheets="@styles.css" styleClass="root-pane" alignment="CENTER" spacing="20" prefWidth="560" prefHeight="760">
     <padding>
         <Insets top="30" right="40" bottom="30" left="40"/>
     </padding>
@@ -17,8 +17,8 @@
                 <Image url="@images/logo.png"/>
             </image>
         </ImageView>
-        <Label text="LFZ" styleClass="title-label" style="-fx-text-fill: #d32f2f;" />
-        <Label text="L A U N C H E R" styleClass="input-label" style="-fx-letter-spacing: 5px; -fx-font-size: 16px;" />
+        <Label text="LFZ" styleClass="title-label" style="-fx-text-fill: #E63946;" />
+        <Label text="L A U N C H E R" styleClass="input-label" style="-fx-font-size: 13px; -fx-text-fill: #7070a0;" />
     </VBox>
     
     <!-- Main Menu View -->
@@ -43,7 +43,8 @@
     </VBox>
 
     <!-- Create Instance View -->
-    <VBox alignment="CENTER" spacing="15" maxWidth="350" fx:id="createView" visible="false" managed="false" style="-fx-background-color: #1a1a24; -fx-padding: 20; -fx-background-radius: 8px; -fx-border-color: #b71c1c; -fx-border-radius: 8px; -fx-border-width: 1px;">
+    <VBox alignment="CENTER" spacing="15" maxWidth="370" fx:id="createView" visible="false" managed="false"
+          style="-fx-background-color: rgba(8, 8, 22, 0.88); -fx-padding: 28; -fx-background-radius: 14px; -fx-border-color: rgba(231, 57, 70, 0.28); -fx-border-radius: 14px; -fx-border-width: 1px; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.95), 50, 0, 0, 12);">
         <Label text="NUEVA INSTANCIA" styleClass="title-label" style="-fx-font-size: 20px; -fx-effect: none;" />
         
         <VBox spacing="5" alignment="CENTER_LEFT">
@@ -78,9 +79,10 @@
     </VBox>
 
     <!-- Edit Instance View -->
-    <VBox alignment="CENTER" spacing="15" maxWidth="450" fx:id="editView" visible="false" managed="false" style="-fx-background-color: #1a1a24; -fx-padding: 20; -fx-background-radius: 8px; -fx-border-color: #b71c1c; -fx-border-radius: 8px; -fx-border-width: 1px;">
-        <Label text="EDITAR INSTANCIA" styleClass="title-label" style="-fx-font-size: 20px; -fx-effect: none;" />
-        <Label fx:id="editInstNameLabel" styleClass="input-label" style="-fx-font-size: 16px; -fx-text-fill: #ffffff;" />
+    <VBox alignment="CENTER" spacing="15" maxWidth="460" fx:id="editView" visible="false" managed="false"
+          style="-fx-background-color: rgba(8, 8, 22, 0.88); -fx-padding: 28; -fx-background-radius: 14px; -fx-border-color: rgba(231, 57, 70, 0.28); -fx-border-radius: 14px; -fx-border-width: 1px; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.95), 50, 0, 0, 12);">
+        <Label text="EDITAR INSTANCIA" styleClass="title-label" style="-fx-font-size: 20px; -fx-effect: dropshadow(gaussian, rgba(231,57,70,0.6), 15, 0.2, 0, 0);" />
+        <Label fx:id="editInstNameLabel" styleClass="input-label" style="-fx-font-size: 15px; -fx-text-fill: #c0c0e0;" />
 
         <TabPane prefWidth="410" minHeight="300" prefHeight="300" style="-fx-background-color: transparent;" tabClosingPolicy="UNAVAILABLE">
             <Tab text="Ajustes (RAM)">
@@ -116,7 +118,8 @@
         </TabPane>
 
         <HBox spacing="15" alignment="CENTER">
-            <Button text="Eliminar Instancia" onAction="#deleteInstance" style="-fx-background-color: transparent; -fx-text-fill: #d32f2f; -fx-border-color: #d32f2f; -fx-border-radius: 6px; -fx-background-radius: 6px; -fx-padding: 8px 15px; -fx-cursor: hand; -fx-font-weight: bold;"/>
+            <Button text="Eliminar Instancia" onAction="#deleteInstance"
+                    style="-fx-background-color: transparent; -fx-text-fill: rgba(231,57,70,0.85); -fx-border-color: rgba(231,57,70,0.45); -fx-border-radius: 8px; -fx-background-radius: 8px; -fx-padding: 8px 16px; -fx-cursor: hand; -fx-font-weight: bold; -fx-font-size: 13px;"/>
             <Button text="Cancelar" onAction="#cancelEdit" styleClass="secondary-button" prefWidth="120"/>
             <Button text="Cerrar y Guardar" onAction="#saveEditInstance" styleClass="play-button" style="-fx-font-size: 14px; -fx-padding: 8px 15px;" prefWidth="160" />
         </HBox>
