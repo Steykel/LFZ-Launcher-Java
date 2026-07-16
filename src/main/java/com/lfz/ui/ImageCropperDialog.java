@@ -72,6 +72,7 @@ public class ImageCropperDialog {
             double deltaY = e.getSceneY() - dragStartY;
             imageView.setTranslateX(imgStartX + deltaX);
             imageView.setTranslateY(imgStartY + deltaY);
+            enforceBounds(imageView, CROP_SIZE);
         });
         
         cropViewport.setOnMouseReleased(e -> {
@@ -87,10 +88,18 @@ public class ImageCropperDialog {
             } else {
                 scale /= 1.1;
             }
-            if (scale > 0.3 && scale < 5.0) {
-                imageView.setScaleX(scale);
-                imageView.setScaleY(scale);
-            }
+            
+            // Límite mínimo de escala para que la imagen siempre cubra el círculo
+            double minScaleX = CROP_SIZE / imageView.getFitWidth();
+            double minScaleY = CROP_SIZE / imageView.getFitHeight();
+            double minScale = Math.max(minScaleX, minScaleY);
+            
+            if (scale < minScale) scale = minScale;
+            if (scale > 5.0) scale = 5.0;
+
+            imageView.setScaleX(scale);
+            imageView.setScaleY(scale);
+            enforceBounds(imageView, CROP_SIZE);
         });
 
         // Borde visual blanco
@@ -151,5 +160,22 @@ public class ImageCropperDialog {
         stage.showAndWait();
 
         return result[0];
+    }
+
+    private void enforceBounds(ImageView imageView, double cropSize) {
+        javafx.geometry.Bounds bounds = imageView.getBoundsInParent();
+        
+        if (bounds.getMinX() > 0) {
+            imageView.setTranslateX(imageView.getTranslateX() - bounds.getMinX());
+        }
+        if (bounds.getMinY() > 0) {
+            imageView.setTranslateY(imageView.getTranslateY() - bounds.getMinY());
+        }
+        if (bounds.getMaxX() < cropSize) {
+            imageView.setTranslateX(imageView.getTranslateX() + (cropSize - bounds.getMaxX()));
+        }
+        if (bounds.getMaxY() < cropSize) {
+            imageView.setTranslateY(imageView.getTranslateY() + (cropSize - bounds.getMaxY()));
+        }
     }
 }
