@@ -34,6 +34,8 @@ public class MainController {
     @FXML private ComboBox<Instance> instanceComboBox;
     @FXML private Label mainInstanceNameLabel;
     @FXML private Label playButtonLabel;
+    @FXML private ImageView avatarImageView;
+    @FXML private Label avatarInitialLabel;
     
     @FXML private TextField newInstName;
     @FXML private RadioButton radioVanilla;
@@ -62,6 +64,19 @@ public class MainController {
 
     @FXML
     public void initialize() {
+        if (avatarImageView != null) {
+            javafx.scene.shape.Circle clip = new javafx.scene.shape.Circle(18, 18, 18);
+            avatarImageView.setClip(clip);
+            String savedAvatar = prefs.get("avatarPath", null);
+            if (savedAvatar != null) {
+                File f = new File(savedAvatar);
+                if (f.exists()) {
+                    avatarImageView.setImage(new Image(f.toURI().toString()));
+                    if (avatarInitialLabel != null) avatarInitialLabel.setVisible(false);
+                }
+            }
+        }
+        
         PauseTransition searchDelay = new PauseTransition(Duration.millis(500));
         searchModField.textProperty().addListener((obs, oldText, newText) -> {
             searchDelay.setOnFinished(event -> {
@@ -208,6 +223,25 @@ public class MainController {
                     .orElse(null);
             }
             instanceComboBox.getSelectionModel().select(toSelect != null ? toSelect : instances.get(0));
+        }
+    }
+
+    @FXML
+    public void chooseAvatar() {
+        javafx.stage.FileChooser fileChooser = new javafx.stage.FileChooser();
+        fileChooser.setTitle("Seleccionar Imagen de Perfil");
+        fileChooser.getExtensionFilters().addAll(
+            new javafx.stage.FileChooser.ExtensionFilter("Imágenes", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif")
+        );
+        File selectedFile = fileChooser.showOpenDialog(mainView.getScene().getWindow());
+        if (selectedFile != null) {
+            prefs.put("avatarPath", selectedFile.getAbsolutePath());
+            if (avatarImageView != null) {
+                avatarImageView.setImage(new Image(selectedFile.toURI().toString()));
+            }
+            if (avatarInitialLabel != null) {
+                avatarInitialLabel.setVisible(false);
+            }
         }
     }
 

@@ -48,9 +48,10 @@
             <!-- User Profile Section at Bottom Left -->
             <HBox alignment="CENTER_LEFT" spacing="15" styleClass="user-profile-section">
                 <!-- Avatar placeholder -->
-                <StackPane styleClass="avatar-container">
+                <StackPane styleClass="avatar-container" onMouseClicked="#chooseAvatar" style="-fx-cursor: hand;">
                     <Circle radius="18" fill="#303040" />
-                    <Label text="L" style="-fx-text-fill: white; -fx-font-weight: bold;" />
+                    <ImageView fx:id="avatarImageView" fitWidth="36" fitHeight="36" preserveRatio="false" />
+                    <Label fx:id="avatarInitialLabel" text="L" style="-fx-text-fill: white; -fx-font-weight: bold;" />
                 </StackPane>
                 <VBox alignment="CENTER_LEFT" spacing="2">
                     <TextField fx:id="usernameField" promptText="PlayerLFZ" text="PlayerLFZ" styleClass="username-input" />
