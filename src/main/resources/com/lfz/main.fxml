@@ -54,10 +54,13 @@
                     <Label fx:id="avatarInitialLabel" text="L" style="-fx-text-fill: white; -fx-font-weight: bold;" />
                 </StackPane>
                 <VBox alignment="CENTER_LEFT" spacing="2">
-                    <TextField fx:id="usernameField" promptText="PlayerLFZ" text="PlayerLFZ" styleClass="username-input" />
+                    <HBox alignment="CENTER_LEFT" spacing="5">
+                        <TextField fx:id="usernameField" promptText="PlayerLFZ" text="PlayerLFZ" styleClass="username-input" prefWidth="120" />
+                        <Button fx:id="msLoginButton" text="MS" onAction="#startMicrosoftLogin" style="-fx-background-color: #00a4ef; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;" />
+                    </HBox>
                     <HBox alignment="CENTER_LEFT" spacing="5">
                         <Circle radius="4" fill="#4CAF50" />
-                        <Label text="Online" style="-fx-text-fill: #a0a0b0; -fx-font-size: 11px;" />
+                        <Label fx:id="accountStatusLabel" text="Offline" style="-fx-text-fill: #a0a0b0; -fx-font-size: 11px;" />
                     </HBox>
                 </VBox>
             </HBox>

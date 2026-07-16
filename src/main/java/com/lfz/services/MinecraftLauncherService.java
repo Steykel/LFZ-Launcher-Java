@@ -125,10 +125,20 @@ public class MinecraftLauncherService {
             command.add(new File(gameDir, "assets").getAbsolutePath());
             command.add("--assetIndex");
             command.add("5"); // Esto deberia leerse de json pero lo omitimos por el momento
-            command.add("--uuid");
-            command.add("00000000-0000-0000-0000-000000000000");
-            command.add("--accessToken");
-            command.add("0");
+            if (com.lfz.MainController.currentSession != null) {
+                net.raphimc.minecraftauth.step.java.session.JavaSession session = com.lfz.MainController.currentSession;
+                command.add("--uuid");
+                command.add(session.getMcProfile().getId().toString().replace("-", ""));
+                command.add("--accessToken");
+                command.add(session.getAccessToken());
+                command.add("--userType");
+                command.add("msa");
+            } else {
+                command.add("--uuid");
+                command.add("00000000-0000-0000-0000-000000000000");
+                command.add("--accessToken");
+                command.add("0");
+            }
 
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.directory(instanceDir); 

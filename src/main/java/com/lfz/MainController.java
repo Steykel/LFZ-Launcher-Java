@@ -37,6 +37,10 @@ public class MainController {
     @FXML private Label playButtonLabel;
     @FXML private javafx.scene.shape.Circle avatarCircle;
     @FXML private Label avatarInitialLabel;
+    @FXML private Label accountStatusLabel;
+    @FXML private Button msLoginButton;
+    
+    public static net.raphimc.minecraftauth.step.java.session.JavaSession currentSession = null;
     
     @FXML private TextField newInstName;
     @FXML private RadioButton radioVanilla;
@@ -273,7 +277,56 @@ public class MainController {
         editView.setVisible(true);
         editView.setManaged(true);
     }
-    
+
+    @FXML
+    public void startMicrosoftLogin() {
+        msLoginButton.setDisable(true);
+        accountStatusLabel.setText("Iniciando login...");
+        
+        com.lfz.services.MicrosoftAuthService.loginWithDeviceCode(info -> {
+            Platform.runLater(() -> {
+                // Mostrar alerta con el código
+                Alert alert = new Alert(Alert.AlertType.INFORMATION);
+                alert.setTitle("Login con Microsoft");
+                alert.setHeaderText("Ve a: " + info.url);
+                
+                TextField codeField = new TextField(info.code);
+                codeField.setEditable(false);
+                codeField.setStyle("-fx-font-size: 18px; -fx-font-weight: bold; -fx-alignment: center;");
+                
+                VBox vbox = new VBox(10, new Label("Introduce este código:"), codeField);
+                vbox.setAlignment(Pos.CENTER);
+                alert.getDialogPane().setContent(vbox);
+                alert.show(); // No showAndWait para que el hilo de login continue
+            });
+        }, session -> {
+            Platform.runLater(() -> {
+                currentSession = session;
+                accountStatusLabel.setText("Premium Online");
+                accountStatusLabel.setStyle("-fx-text-fill: #4CAF50; -fx-font-weight: bold;");
+                usernameField.setText(session.getMcProfile().getName());
+                usernameField.setEditable(false); // Bloquear
+                msLoginButton.setVisible(false); // Ocultar botón MS
+                msLoginButton.setManaged(false);
+                
+                // Cargar skin en el avatar
+                if (avatarCircle != null) {
+                    String uuid = session.getMcProfile().getId().toString().replace("-", "");
+                    String skinUrl = "https://crafatar.com/avatars/" + uuid + "?overlay=true";
+                    avatarCircle.setFill(new javafx.scene.paint.ImagePattern(new Image(skinUrl, true)));
+                    if (avatarInitialLabel != null) avatarInitialLabel.setVisible(false);
+                }
+            });
+        }, error -> {
+            Platform.runLater(() -> {
+                msLoginButton.setDisable(false);
+                accountStatusLabel.setText("Error en login");
+                accountStatusLabel.setStyle("-fx-text-fill: red;");
+                error.printStackTrace();
+            });
+        });
+    }
+
     @FXML
     public void cancelEdit() {
         editView.setVisible(false);

@@ -37,6 +37,13 @@
             <artifactId>gson</artifactId>
             <version>2.10.1</version>
         </dependency>
+        
+        <!-- Autenticación Microsoft -->
+        <dependency>
+            <groupId>net.raphimc</groupId>
+            <artifactId>MinecraftAuth</artifactId>
+            <version>5.0.1</version>
+        </dependency>
     </dependencies>
 
     <build>
