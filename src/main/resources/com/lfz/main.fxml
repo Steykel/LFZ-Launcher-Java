@@ -65,6 +65,13 @@
         <!-- Main Content Area (Right) -->
         <StackPane styleClass="main-area" HBox.hgrow="ALWAYS">
             
+            <!-- Version Label Top Right -->
+            <Label text="v1.2.0" style="-fx-text-fill: rgba(255,255,255,0.4); -fx-font-weight: bold; -fx-font-size: 14px;" StackPane.alignment="TOP_RIGHT">
+                <StackPane.margin>
+                    <Insets top="20" right="30" />
+                </StackPane.margin>
+            </Label>
+            
             <!-- Top Left Title -->
             <VBox StackPane.alignment="TOP_LEFT" style="-fx-padding: 50 0 0 60;" spacing="0">
                 <Label text="LFZ LAUNCHER:" styleClass="mockup-main-title" />
@@ -84,7 +91,7 @@
                     <graphic>
                         <VBox alignment="CENTER" spacing="0">
                             <SVGPath content="M8 5v14l11-7z" fill="white" scaleX="2.5" scaleY="2.5" style="-fx-translate-y: -5;" />
-                            <Label text="JUGAR" style="-fx-text-fill: white; -fx-font-size: 26px; -fx-font-weight: 900; -fx-translate-y: 5;" />
+                            <Label fx:id="playButtonLabel" text="JUGAR" style="-fx-text-fill: white; -fx-font-size: 26px; -fx-font-weight: 900; -fx-translate-y: 5;" />
                         </VBox>
                     </graphic>
                 </Button>
