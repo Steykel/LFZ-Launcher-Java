@@ -59,27 +59,27 @@ public class ImageCropperDialog {
         }
 
         // Eventos de arrastre
-        imageView.setOnMousePressed(e -> {
+        cropViewport.setOnMousePressed(e -> {
             dragStartX = e.getSceneX();
             dragStartY = e.getSceneY();
             imgStartX = imageView.getTranslateX();
             imgStartY = imageView.getTranslateY();
-            imageView.setCursor(javafx.scene.Cursor.CLOSED_HAND);
+            cropViewport.setCursor(javafx.scene.Cursor.CLOSED_HAND);
         });
 
-        imageView.setOnMouseDragged(e -> {
+        cropViewport.setOnMouseDragged(e -> {
             double deltaX = e.getSceneX() - dragStartX;
             double deltaY = e.getSceneY() - dragStartY;
             imageView.setTranslateX(imgStartX + deltaX);
             imageView.setTranslateY(imgStartY + deltaY);
         });
         
-        imageView.setOnMouseReleased(e -> {
-            imageView.setCursor(javafx.scene.Cursor.OPEN_HAND);
+        cropViewport.setOnMouseReleased(e -> {
+            cropViewport.setCursor(javafx.scene.Cursor.OPEN_HAND);
         });
         
         // Evento de zoom con rueda
-        imageView.setOnScroll(e -> {
+        cropViewport.setOnScroll(e -> {
             double delta = e.getDeltaY();
             double scale = imageView.getScaleX();
             if (delta > 0) {
@@ -98,6 +98,7 @@ public class ImageCropperDialog {
         border.setFill(Color.TRANSPARENT);
         border.setStroke(Color.WHITE);
         border.setStrokeWidth(2);
+        border.setMouseTransparent(true); // Permitir que los clics pasen al ImageView
         
         // Contenedor que junta el viewport y el borde (el borde no se captura en el snapshot)
         StackPane cropperStack = new StackPane(cropViewport, border);
@@ -144,7 +145,7 @@ public class ImageCropperDialog {
         root.getChildren().addAll(title, cropperStack, buttonBox);
 
         Scene scene = new Scene(root, 400, 450);
-        imageView.setCursor(javafx.scene.Cursor.OPEN_HAND);
+        cropViewport.setCursor(javafx.scene.Cursor.OPEN_HAND);
         
         stage.setScene(scene);
         stage.showAndWait();
