@@ -34,7 +34,7 @@ public class MainController {
     @FXML private ComboBox<Instance> instanceComboBox;
     @FXML private Label mainInstanceNameLabel;
     @FXML private Label playButtonLabel;
-    @FXML private ImageView avatarImageView;
+    @FXML private javafx.scene.shape.Circle avatarCircle;
     @FXML private Label avatarInitialLabel;
     
     @FXML private TextField newInstName;
@@ -64,14 +64,12 @@ public class MainController {
 
     @FXML
     public void initialize() {
-        if (avatarImageView != null) {
-            javafx.scene.shape.Circle clip = new javafx.scene.shape.Circle(18, 18, 18);
-            avatarImageView.setClip(clip);
+        if (avatarCircle != null) {
             String savedAvatar = prefs.get("avatarPath", null);
             if (savedAvatar != null) {
                 File f = new File(savedAvatar);
                 if (f.exists()) {
-                    avatarImageView.setImage(new Image(f.toURI().toString()));
+                    avatarCircle.setFill(new javafx.scene.paint.ImagePattern(new Image(f.toURI().toString())));
                     if (avatarInitialLabel != null) avatarInitialLabel.setVisible(false);
                 }
             }
@@ -233,11 +231,18 @@ public class MainController {
         fileChooser.getExtensionFilters().addAll(
             new javafx.stage.FileChooser.ExtensionFilter("Imágenes", "*.png", "*.jpg", "*.jpeg", "*.webp", "*.gif")
         );
+        
+        // Empezar en Descargas si es posible
+        File downloads = new File(System.getProperty("user.home"), "Downloads");
+        if (downloads.exists() && downloads.isDirectory()) {
+            fileChooser.setInitialDirectory(downloads);
+        }
+
         File selectedFile = fileChooser.showOpenDialog(mainView.getScene().getWindow());
         if (selectedFile != null) {
             prefs.put("avatarPath", selectedFile.getAbsolutePath());
-            if (avatarImageView != null) {
-                avatarImageView.setImage(new Image(selectedFile.toURI().toString()));
+            if (avatarCircle != null) {
+                avatarCircle.setFill(new javafx.scene.paint.ImagePattern(new Image(selectedFile.toURI().toString())));
             }
             if (avatarInitialLabel != null) {
                 avatarInitialLabel.setVisible(false);
