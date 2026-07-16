@@ -13,6 +13,7 @@ import javafx.scene.image.ImageView;
 import com.lfz.utils.FileManager;
 import com.lfz.services.MinecraftLauncherService;
 import com.lfz.services.MojangDownloader;
+import com.lfz.services.ModDependencyAnalyzer;
 import com.lfz.services.JavaManagerService;
 import com.lfz.services.ModManagerService;
 import com.lfz.services.ModManagerService.LocalMod;
@@ -455,6 +456,36 @@ public class MainController {
         System.out.println("Jugando instancia: " + inst.getName());
         File gameDir = FileManager.getGameDirectory();
 
+        // Análisis de dependencias para instancias Fabric (asíncrono pero previo al lanzamiento)
+        if ("FABRIC".equalsIgnoreCase(inst.getType())) {
+            File modsFolder = ModManagerService.getModsDirectory(inst.getName());
+            new Thread(() -> {
+                List<ModDependencyAnalyzer.AnalysisResult> depErrors =
+                    ModDependencyAnalyzer.analyze(modsFolder);
+
+                Platform.runLater(() -> {
+                    if (!depErrors.isEmpty()) {
+                        Alert alert = new Alert(Alert.AlertType.WARNING);
+                        alert.setTitle("⚠ Dependencias Faltantes");
+                        alert.setHeaderText("Algunos mods requieren otros mods para funcionar.");
+                        alert.setContentText(ModDependencyAnalyzer.buildAlertMessage(depErrors));
+                        alert.getDialogPane().setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+                        alert.showAndWait();
+                        // No lanzamos el juego; el usuario puede instalar lo que falta y luego pulsar de nuevo
+                    } else {
+                        // Sin errores, proceder con el lanzamiento normal
+                        launchAfterDependencyCheck(inst, finalUsername, gameDir);
+                    }
+                });
+            }).start();
+            return; // El hilo callback continuará el flujo
+        }
+
+        // Para instancias Vanilla, lanzar directamente
+        launchAfterDependencyCheck(inst, finalUsername, gameDir);
+    }
+
+    private void launchAfterDependencyCheck(com.lfz.models.Instance inst, String finalUsername, File gameDir) {
         // Evitar que el usuario pulse jugar múltiples veces durante la descarga
         if (playButtonLabel != null) {
             playButtonLabel.getParent().getParent().setDisable(true);
