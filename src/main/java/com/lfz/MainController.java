@@ -13,6 +13,7 @@ import javafx.scene.image.ImageView;
 import com.lfz.utils.FileManager;
 import com.lfz.services.MinecraftLauncherService;
 import com.lfz.services.MojangDownloader;
+import com.lfz.services.JavaManagerService;
 import com.lfz.services.ModManagerService;
 import com.lfz.services.ModManagerService.LocalMod;
 import com.lfz.services.ModrinthService;
@@ -32,6 +33,7 @@ public class MainController {
     @FXML private TextField usernameField;
     @FXML private ComboBox<Instance> instanceComboBox;
     @FXML private Label mainInstanceNameLabel;
+    @FXML private Label playButtonLabel;
     
     @FXML private TextField newInstName;
     @FXML private RadioButton radioVanilla;
@@ -408,18 +410,50 @@ public class MainController {
         System.out.println("Jugando instancia: " + inst.getName());
         File gameDir = FileManager.getGameDirectory();
 
-        // Ocultar la ventana del launcher
-        javafx.stage.Stage stage = (javafx.stage.Stage) mainView.getScene().getWindow();
-        stage.hide();
-        
-        new Thread(() -> {
-            MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst);
-            
-            // Volver a mostrar la ventana cuando el juego se cierre
+        // Evitar que el usuario pulse jugar múltiples veces durante la descarga
+        if (playButtonLabel != null) {
+            playButtonLabel.getParent().getParent().setDisable(true);
+        }
+
+        JavaManagerService.ensureJava("25", progressMsg -> {
             Platform.runLater(() -> {
-                stage.show();
-                System.out.println("Juego cerrado. Launcher restaurado.");
+                if (playButtonLabel != null) {
+                    playButtonLabel.setText(progressMsg);
+                    playButtonLabel.setStyle("-fx-text-fill: white; -fx-font-size: 16px; -fx-font-weight: bold;"); // Un poco más pequeño para que quepa el texto
+                }
             });
-        }).start();
+        }, () -> {
+            Platform.runLater(() -> {
+                // Restaurar botón
+                if (playButtonLabel != null) {
+                    playButtonLabel.setText("JUGAR");
+                    playButtonLabel.setStyle("-fx-text-fill: white; -fx-font-size: 26px; -fx-font-weight: 900; -fx-translate-y: 5;");
+                    playButtonLabel.getParent().getParent().setDisable(false);
+                }
+
+                // Ocultar la ventana del launcher
+                javafx.stage.Stage stage = (javafx.stage.Stage) mainView.getScene().getWindow();
+                stage.hide();
+                
+                new Thread(() -> {
+                    MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst);
+                    
+                    // Volver a mostrar la ventana cuando el juego se cierre
+                    Platform.runLater(() -> {
+                        stage.show();
+                        System.out.println("Juego cerrado. Launcher restaurado.");
+                    });
+                }).start();
+            });
+        }, err -> {
+            Platform.runLater(() -> {
+                System.err.println("Error descargando Java: " + err.getMessage());
+                if (playButtonLabel != null) {
+                    playButtonLabel.setText("ERROR JAVA");
+                    playButtonLabel.setStyle("-fx-text-fill: #ffaa00; -fx-font-size: 16px; -fx-font-weight: bold;");
+                    playButtonLabel.getParent().getParent().setDisable(false);
+                }
+            });
+        });
     }
 }

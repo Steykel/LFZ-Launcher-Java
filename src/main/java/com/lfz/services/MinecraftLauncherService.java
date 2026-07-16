@@ -157,6 +157,13 @@ public class MinecraftLauncherService {
      * lanzar versiones recientes de Minecraft.
      */
     private static String findBestJavaExecutable() {
+        // 0. Prioridad absoluta: Java descargado localmente por el launcher (Java 25 portable)
+        java.io.File localJava25 = JavaManagerService.getLocalJavaExecutable("25");
+        if (localJava25 != null && localJava25.exists()) {
+            System.out.println("[Launcher] Usando Java 25 portable del launcher: " + localJava25.getAbsolutePath());
+            return localJava25.getAbsolutePath();
+        }
+
         // 1. Intentar con el JVM actual (puede ser el de VS Code, ej: JDK 21)
         String currentJavaHome = System.getProperty("java.home");
         int currentMajor = parseMajorJavaVersion(System.getProperty("java.version"));
