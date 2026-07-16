@@ -4,6 +4,7 @@
 <?import javafx.scene.shape.SVGPath?>
 <?import javafx.scene.shape.Circle?>
 <?import javafx.geometry.Insets?>
+<?import javafx.scene.image.ImageView?>
 
 <StackPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.lfz.MainController" stylesheets="@styles.css" styleClass="root-pane" prefWidth="1024" prefHeight="650">
 
