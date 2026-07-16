@@ -240,12 +240,18 @@ public class MainController {
 
         File selectedFile = fileChooser.showOpenDialog(mainView.getScene().getWindow());
         if (selectedFile != null) {
-            prefs.put("avatarPath", selectedFile.getAbsolutePath());
-            if (avatarCircle != null) {
-                avatarCircle.setFill(new javafx.scene.paint.ImagePattern(new Image(selectedFile.toURI().toString())));
-            }
-            if (avatarInitialLabel != null) {
-                avatarInitialLabel.setVisible(false);
+            File croppedFile = new File(com.lfz.utils.FileManager.getGameDirectory(), "avatar_cropped.png");
+            com.lfz.ui.ImageCropperDialog cropper = new com.lfz.ui.ImageCropperDialog();
+            File result = cropper.showAndCrop(mainView.getScene().getWindow(), selectedFile, croppedFile);
+
+            if (result != null && result.exists()) {
+                prefs.put("avatarPath", result.getAbsolutePath());
+                if (avatarCircle != null) {
+                    avatarCircle.setFill(new javafx.scene.paint.ImagePattern(new Image(result.toURI().toString())));
+                }
+                if (avatarInitialLabel != null) {
+                    avatarInitialLabel.setVisible(false);
+                }
             }
         }
     }
