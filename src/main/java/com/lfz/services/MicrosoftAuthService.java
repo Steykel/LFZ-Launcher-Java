@@ -26,8 +26,8 @@ import java.util.function.Consumer;
  */
 public class MicrosoftAuthService {
 
-    // Client ID público para Minecraft (formato Azure AD UUID)
-    private static final String CLIENT_ID = "00000000-402b-4cd3-a82b-c45ab2f1d3f7";
+    // Client ID de la aplicación oficial de Minecraft Launcher (conocida públicamente)
+    private static final String CLIENT_ID = "00000000402b5328";
     private static final Gson GSON = new Gson();
 
     public static class DeviceCodeInfo {
@@ -68,12 +68,13 @@ public class MicrosoftAuthService {
                     .build();
 
                 // --- Paso 1: Solicitar Device Code ---
-                // Usamos el endpoint moderno de Microsoft OAuth2
+                // Se usa el endpoint de Live con response_type=device_code
                 String deviceCodeBody = "client_id=" + CLIENT_ID +
-                    "&scope=XboxLive.signin%20offline_access";
+                    "&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL" +
+                    "&response_type=device_code";
 
                 HttpRequest reqDeviceCode = HttpRequest.newBuilder()
-                    .uri(URI.create("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode"))
+                    .uri(URI.create("https://login.live.com/oauth20_connect.srf"))
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(deviceCodeBody))
                     .build();
@@ -126,7 +127,7 @@ public class MicrosoftAuthService {
             Thread.sleep(intervalSecs * 1000L);
 
             HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create("https://login.microsoftonline.com/consumers/oauth2/v2.0/token"))
+                .uri(URI.create("https://login.live.com/oauth20_token.srf"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(pollBody))
                 .build();
@@ -155,8 +156,7 @@ public class MicrosoftAuthService {
         JsonObject props = new JsonObject();
         props.addProperty("AuthMethod", "RPS");
         props.addProperty("SiteName", "user.auth.xboxlive.com");
-        // El prefijo 'd=' es requerido para tokens OAuth2 del endpoint moderno
-        props.addProperty("RpsTicket", "d=" + msAccessToken);
+        props.addProperty("RpsTicket", msAccessToken);
 
         JsonObject body = new JsonObject();
         body.add("Properties", props);
