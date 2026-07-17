@@ -210,6 +210,9 @@ public class MainController {
                 });
             } catch (Exception e) {}
         }).start();
+
+        // Inicializar Discord RPC
+        com.lfz.services.DiscordRPCService.init();
     }
     
     private void loadInstances() {
@@ -634,12 +637,17 @@ public class MainController {
                 stage.hide();
                 
                 new Thread(() -> {
+                    // Actualizar Discord RPC a "Jugando"
+                    com.lfz.services.DiscordRPCService.updatePresencePlaying(inst.getVersion() + " (" + inst.getType() + ")");
+                    
                     MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst);
                     
                     // Volver a mostrar la ventana cuando el juego se cierre
                     Platform.runLater(() -> {
                         stage.show();
                         System.out.println("Juego cerrado. Launcher restaurado.");
+                        // Restaurar Discord RPC
+                        com.lfz.services.DiscordRPCService.updatePresence("En el Menú Principal", "LFZ Launcher");
                     });
                 }).start();
             });
