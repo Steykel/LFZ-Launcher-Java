@@ -5,6 +5,7 @@
 <?import javafx.scene.shape.Circle?>
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.image.ImageView?>
+<?import javafx.scene.image.Image?>
 
 <StackPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.lfz.MainController" stylesheets="@styles.css" styleClass="root-pane" prefWidth="1024" prefHeight="650">
 
@@ -16,8 +17,11 @@
             
             <!-- Logo Section -->
             <VBox alignment="CENTER_LEFT" style="-fx-padding: 30 20 40 30;">
-                <Label text="LFZ" styleClass="mockup-logo-main" />
-                <Label text="L A U N C H E R" styleClass="mockup-logo-sub" />
+                <ImageView fitHeight="70" preserveRatio="true">
+                    <image>
+                        <Image url="@images/logolauncher.png" />
+                    </image>
+                </ImageView>
             </VBox>
 
             <!-- Navigation Menu (Using our controls disguised as a menu) -->
