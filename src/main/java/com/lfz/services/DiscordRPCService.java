@@ -31,7 +31,8 @@ public class DiscordRPCService {
             RichPresence.Builder builder = new RichPresence.Builder()
                 .setDetails(details)
                 .setState(state)
-                .setStartTimestamp(startTimestamp);
+                .setStartTimestamp(startTimestamp)
+                .setLargeImage("logo", "LFZ Launcher v1.2");
                 
             client.sendRichPresence(builder.build());
         } catch (Exception e) {}
