@@ -22,16 +22,7 @@ public class Main extends Application {
         stage.setTitle("LFZ Launcher (Java Edition)");
         
         try {
-            javafx.scene.image.Image rawIcon = new javafx.scene.image.Image(getClass().getResourceAsStream("images/logolauncher.png"));
-            javafx.scene.image.ImageView iconView = new javafx.scene.image.ImageView(rawIcon);
-            javafx.scene.shape.Rectangle clip = new javafx.scene.shape.Rectangle(rawIcon.getWidth(), rawIcon.getHeight());
-            clip.setArcWidth(40);
-            clip.setArcHeight(40);
-            iconView.setClip(clip);
-            javafx.scene.SnapshotParameters params = new javafx.scene.SnapshotParameters();
-            params.setFill(javafx.scene.paint.Color.TRANSPARENT);
-            javafx.scene.image.Image roundedIcon = iconView.snapshot(params, null);
-            stage.getIcons().add(roundedIcon);
+            stage.getIcons().add(new javafx.scene.image.Image(getClass().getResourceAsStream("images/logolauncher.png")));
         } catch (Exception e) {
             System.out.println("No se pudo cargar el icono: " + e.getMessage());
         }
