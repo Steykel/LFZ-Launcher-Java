@@ -379,8 +379,18 @@ public class MainController {
             Platform.runLater(() -> {
                 if (loginDialog[0] != null) loginDialog[0].close(); // Cerrar ventana en error
                 msLoginButton.setDisable(false);
-                accountStatusLabel.setText("Error: " + error.getMessage());
-                accountStatusLabel.setStyle("-fx-text-fill: red;");
+                
+                accountStatusLabel.setText("Offline");
+                accountStatusLabel.setStyle("-fx-text-fill: #a0a0b0;");
+                
+                Alert errorAlert = new Alert(Alert.AlertType.ERROR);
+                errorAlert.setTitle("Error de inicio de sesión");
+                errorAlert.setHeaderText("No se pudo iniciar sesión con Microsoft");
+                errorAlert.setContentText(error.getMessage());
+                // Estilo general de la alerta para que encaje con el launcher
+                errorAlert.getDialogPane().setStyle("-fx-font-family: 'Segoe UI', sans-serif;");
+                errorAlert.showAndWait();
+                
                 error.printStackTrace();
             });
         });
