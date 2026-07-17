@@ -32,7 +32,7 @@ public class DiscordRPCService {
                 .setDetails(details)
                 .setState(state)
                 .setStartTimestamp(startTimestamp)
-                .setLargeImage("logo", "LFZ Launcher v1.2");
+                .setLargeImage("logo");
                 
             client.sendRichPresence(builder.build());
         } catch (Exception e) {}

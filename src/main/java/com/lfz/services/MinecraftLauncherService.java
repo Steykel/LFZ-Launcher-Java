@@ -124,7 +124,7 @@ public class MinecraftLauncherService {
             command.add("--assetsDir");
             command.add(new File(gameDir, "assets").getAbsolutePath());
             command.add("--assetIndex");
-            command.add("5"); // Esto deberia leerse de json pero lo omitimos por el momento
+            command.add(VersionParser.getAssetIndexId(gameDir, version));
             if (com.lfz.MainController.currentSession != null) {
                 com.lfz.services.MicrosoftAuthService.MinecraftSession session = com.lfz.MainController.currentSession;
                 command.add("--uuid");

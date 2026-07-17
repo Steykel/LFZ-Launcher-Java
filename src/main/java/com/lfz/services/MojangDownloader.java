@@ -15,6 +15,10 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public class MojangDownloader {
 
@@ -135,6 +139,10 @@ public class MojangDownloader {
             }
         }
 
+        // 6. ¡NUEVO!: Descargar los assets (idiomas, sonidos, texturas)
+        System.out.println("Verificando assets (idiomas, sonidos, texturas)...");
+        downloadAssets(gameDir, versionData);
+
         System.out.println("¡Todo el ecosistema base descargado con éxito desde Mojang!");
     }
 
@@ -157,6 +165,76 @@ public class MojangDownloader {
                 System.err.println("  -> Error menor bajando: " + targetFile.getName());
             }
         }
+    }
 
+    /**
+     * Descarga los miles de archivos pequeños (assets) requeridos para traducciones, sonidos y menús.
+     */
+    private static void downloadAssets(File gameDir, JsonObject versionData) {
+        if (!versionData.has("assetIndex")) return;
+        
+        try {
+            JsonObject assetIndexNode = versionData.getAsJsonObject("assetIndex");
+            String id = assetIndexNode.get("id").getAsString();
+            String url = assetIndexNode.get("url").getAsString();
+
+            File indexesDir = new File(gameDir, "assets/indexes");
+            if (!indexesDir.exists()) indexesDir.mkdirs();
+            
+            File indexFile = new File(indexesDir, id + ".json");
+            
+            // Descargar el indice de assets
+            if (!indexFile.exists()) {
+                System.out.println("Descargando indice de assets: " + id + ".json");
+                try (InputStream in = new URL(url).openStream()) {
+                    Files.copy(in, indexFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+
+            FileReader reader = new FileReader(indexFile);
+            JsonObject indexData = JsonParser.parseReader(reader).getAsJsonObject();
+            reader.close();
+
+            if (!indexData.has("objects")) return;
+            JsonObject objects = indexData.getAsJsonObject("objects");
+            
+            File objectsDir = new File(gameDir, "assets/objects");
+            if (!objectsDir.exists()) objectsDir.mkdirs();
+
+            System.out.println("Analizando " + objects.size() + " archivos de assets. Esto descargará rápido en múltiples hilos...");
+            ExecutorService executor = Executors.newFixedThreadPool(16);
+
+            for (Map.Entry<String, JsonElement> entry : objects.entrySet()) {
+                JsonObject obj = entry.getValue().getAsJsonObject();
+                String hash = obj.get("hash").getAsString();
+                String prefix = hash.substring(0, 2);
+                
+                File prefixDir = new File(objectsDir, prefix);
+                if (!prefixDir.exists()) prefixDir.mkdirs();
+                
+                File assetFile = new File(prefixDir, hash);
+                
+                if (!assetFile.exists()) {
+                    executor.submit(() -> {
+                        try {
+                            String downloadUrl = "https://resources.download.minecraft.net/" + prefix + "/" + hash;
+                            try (InputStream in = new URL(downloadUrl).openStream()) {
+                                Files.copy(in, assetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                            }
+                        } catch (Exception e) {
+                            System.err.println("Error al descargar asset " + hash + ": " + e.getMessage());
+                        }
+                    });
+                }
+            }
+
+            executor.shutdown();
+            // Esperar un máximo de 10 minutos para que descarguen todos los assets
+            executor.awaitTermination(10, TimeUnit.MINUTES);
+            System.out.println("¡Assets descargados exitosamente!");
+
+        } catch (Exception e) {
+            System.err.println("Error descargando assets: " + e.getMessage());
+        }
     }
 }

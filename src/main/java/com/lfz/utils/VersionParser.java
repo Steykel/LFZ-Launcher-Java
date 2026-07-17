@@ -12,6 +12,27 @@ import java.util.List;
 public class VersionParser {
 
     /**
+     * Extrae el ID del assetIndex (ej: "1.20", "1.19", "1.16", "5", etc) desde el version.json.
+     */
+    public static String getAssetIndexId(File gameDir, String version) {
+        try {
+            File jsonFile = new File(gameDir, "versions/" + version + "/" + version + ".json");
+            if (!jsonFile.exists()) return "legacy";
+            FileReader reader = new FileReader(jsonFile);
+            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+            reader.close();
+            if (root.has("assetIndex")) {
+                return root.getAsJsonObject("assetIndex").get("id").getAsString();
+            } else if (root.has("assets")) {
+                return root.get("assets").getAsString();
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return "legacy";
+    }
+
+    /**
      * Lee el archivo .json de la versión y extrae la ruta de todas las librerías necesarias.
      */
     public static List<String> getLibraries(File gameDir, String version) throws Exception {
