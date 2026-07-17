@@ -26,8 +26,8 @@ import java.util.function.Consumer;
  */
 public class MicrosoftAuthService {
 
-    // Client ID de la aplicación oficial de Minecraft Launcher (conocida públicamente)
-    private static final String CLIENT_ID = "00000000402b5328";
+    // Client ID público para Minecraft (formato Azure AD UUID)
+    private static final String CLIENT_ID = "00000000-402b-4cd3-a82b-c45ab2f1d3f7";
     private static final Gson GSON = new Gson();
 
     public static class DeviceCodeInfo {
