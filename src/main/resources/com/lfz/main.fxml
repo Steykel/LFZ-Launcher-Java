@@ -78,7 +78,7 @@
         <StackPane styleClass="main-area" HBox.hgrow="ALWAYS">
             
             <!-- Version Label Top Right -->
-            <Label text="v1.2.0" style="-fx-text-fill: rgba(255,255,255,0.4); -fx-font-weight: bold; -fx-font-size: 14px;" StackPane.alignment="TOP_RIGHT">
+            <Label text="v1.3.0" style="-fx-text-fill: rgba(255,255,255,0.4); -fx-font-weight: bold; -fx-font-size: 14px;" StackPane.alignment="TOP_RIGHT">
                 <StackPane.margin>
                     <Insets top="20" right="30" />
                 </StackPane.margin>

@@ -20,7 +20,7 @@ $env:PATH = "$PWD\wix;" + $env:PATH
   --type exe `
   --name "LFZ Launcher" `
   --description "LFZ Minecraft Launcher" `
-  --app-version "1.2.0" `
+  --app-version "1.3.0" `
   --icon "icon.ico" `
   --dest "installer-output" `
   --input "target\installer-input" `
