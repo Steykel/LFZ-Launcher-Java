@@ -6,6 +6,7 @@ import javafx.scene.control.*;
 import javafx.scene.layout.VBox;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
+import javafx.geometry.Pos;
 import javafx.animation.PauseTransition;
 import javafx.util.Duration;
 import javafx.scene.image.Image;
@@ -40,7 +41,7 @@ public class MainController {
     @FXML private Label accountStatusLabel;
     @FXML private Button msLoginButton;
     
-    public static net.raphimc.minecraftauth.step.java.session.JavaSession currentSession = null;
+    public static com.lfz.services.MicrosoftAuthService.MinecraftSession currentSession = null;
     
     @FXML private TextField newInstName;
     @FXML private RadioButton radioVanilla;
@@ -302,17 +303,26 @@ public class MainController {
         }, session -> {
             Platform.runLater(() -> {
                 currentSession = session;
-                accountStatusLabel.setText("Premium Online");
+                accountStatusLabel.setText("✔ Premium: " + session.username);
                 accountStatusLabel.setStyle("-fx-text-fill: #4CAF50; -fx-font-weight: bold;");
-                usernameField.setText(session.getMcProfile().getName());
+                usernameField.setText(session.username);
                 usernameField.setEditable(false); // Bloquear
-                msLoginButton.setVisible(false); // Ocultar botón MS
-                msLoginButton.setManaged(false);
+                msLoginButton.setText("Logout");
+                msLoginButton.setStyle("-fx-background-color: #555555; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
+                msLoginButton.setDisable(false);
+                msLoginButton.setOnAction(e -> {
+                    currentSession = null;
+                    usernameField.setEditable(true);
+                    accountStatusLabel.setText("Offline");
+                    accountStatusLabel.setStyle("-fx-text-fill: #a0a0b0;");
+                    msLoginButton.setText("MS");
+                    msLoginButton.setStyle("-fx-background-color: #00a4ef; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand;");
+                    msLoginButton.setOnAction(ev -> startMicrosoftLogin());
+                });
                 
                 // Cargar skin en el avatar
                 if (avatarCircle != null) {
-                    String uuid = session.getMcProfile().getId().toString().replace("-", "");
-                    String skinUrl = "https://crafatar.com/avatars/" + uuid + "?overlay=true";
+                    String skinUrl = "https://crafatar.com/avatars/" + session.uuid + "?overlay=true";
                     avatarCircle.setFill(new javafx.scene.paint.ImagePattern(new Image(skinUrl, true)));
                     if (avatarInitialLabel != null) avatarInitialLabel.setVisible(false);
                 }
@@ -320,7 +330,7 @@ public class MainController {
         }, error -> {
             Platform.runLater(() -> {
                 msLoginButton.setDisable(false);
-                accountStatusLabel.setText("Error en login");
+                accountStatusLabel.setText("Error: " + error.getMessage());
                 accountStatusLabel.setStyle("-fx-text-fill: red;");
                 error.printStackTrace();
             });

@@ -126,11 +126,11 @@ public class MinecraftLauncherService {
             command.add("--assetIndex");
             command.add("5"); // Esto deberia leerse de json pero lo omitimos por el momento
             if (com.lfz.MainController.currentSession != null) {
-                net.raphimc.minecraftauth.step.java.session.JavaSession session = com.lfz.MainController.currentSession;
+                com.lfz.services.MicrosoftAuthService.MinecraftSession session = com.lfz.MainController.currentSession;
                 command.add("--uuid");
-                command.add(session.getMcProfile().getId().toString().replace("-", ""));
+                command.add(session.uuid);
                 command.add("--accessToken");
-                command.add(session.getAccessToken());
+                command.add(session.accessToken);
                 command.add("--userType");
                 command.add("msa");
             } else {
