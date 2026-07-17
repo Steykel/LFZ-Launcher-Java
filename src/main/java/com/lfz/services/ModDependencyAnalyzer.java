@@ -150,7 +150,7 @@ public class ModDependencyAnalyzer {
             sb.append(String.join(", ", r.missingDeps));
             sb.append("\n");
         }
-        sb.append("\nInstala los mods faltantes antes de jugar para evitar crasheos.");
+        sb.append("\n(Algunos de estos mods podrían ser opcionales o estar incluidos internamente).");
         return sb.toString();
     }
 }

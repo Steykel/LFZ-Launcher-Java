@@ -590,13 +590,21 @@ public class MainController {
 
                 Platform.runLater(() -> {
                     if (!depErrors.isEmpty()) {
-                        Alert alert = new Alert(Alert.AlertType.WARNING);
+                        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
                         alert.setTitle("⚠ Dependencias Faltantes");
-                        alert.setHeaderText("Algunos mods requieren otros mods para funcionar.");
-                        alert.setContentText(ModDependencyAnalyzer.buildAlertMessage(depErrors));
+                        alert.setHeaderText("Algunos mods podrían requerir otros mods para funcionar.");
+                        alert.setContentText(ModDependencyAnalyzer.buildAlertMessage(depErrors) + "\n\n¿Deseas iniciar el juego de todos modos?");
+                        
+                        ButtonType btnYes = new ButtonType("Jugar de todos modos", ButtonBar.ButtonData.YES);
+                        ButtonType btnNo = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
+                        alert.getButtonTypes().setAll(btnYes, btnNo);
+
                         alert.getDialogPane().setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
-                        alert.showAndWait();
-                        // No lanzamos el juego; el usuario puede instalar lo que falta y luego pulsar de nuevo
+                        
+                        java.util.Optional<ButtonType> result = alert.showAndWait();
+                        if (result.isPresent() && result.get() == btnYes) {
+                            launchAfterDependencyCheck(inst, finalUsername, gameDir);
+                        }
                     } else {
                         // Sin errores, proceder con el lanzamiento normal
                         launchAfterDependencyCheck(inst, finalUsername, gameDir);
