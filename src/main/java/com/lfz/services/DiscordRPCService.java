@@ -7,7 +7,7 @@ import java.time.OffsetDateTime;
 
 public class DiscordRPCService {
     
-    private static final long CLIENT_ID = 1262916892523298918L; // ID genérico temporal
+    private static final long CLIENT_ID = 1527476886962311238L; // ID real de LFZ Launcher
     private static IPCClient client;
     private static boolean isInitialized = false;
     private static final long startTimestamp = System.currentTimeMillis() / 1000;
