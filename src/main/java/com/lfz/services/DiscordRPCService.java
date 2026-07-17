@@ -1,60 +1,40 @@
 package com.lfz.services;
 
-import club.minnced.discord.rpc.DiscordEventHandlers;
-import club.minnced.discord.rpc.DiscordRPC;
-import club.minnced.discord.rpc.DiscordRichPresence;
+import com.jagrosh.discordipc.IPCClient;
+import com.jagrosh.discordipc.IPCListener;
+import com.jagrosh.discordipc.entities.RichPresence;
+import java.time.OffsetDateTime;
 
 public class DiscordRPCService {
     
-    // Deberás crear una aplicación en https://discord.com/developers/applications
-    // y poner aquí el Client ID (Application ID) de tu app.
-    // Por defecto pongo uno genérico de prueba (1234567890 no funciona, debe ser real).
-    // Para que salga el logo, sube una imagen llamada "logo" en "Rich Presence -> Art Assets".
-    private static final String CLIENT_ID = "1262916892523298918"; // <- ID generado temporalmente de prueba, idealmente reemplázalo.
-    
-    private static final DiscordRPC lib = DiscordRPC.INSTANCE;
-    private static Thread callbackThread;
-    private static final long startTimestamp = System.currentTimeMillis() / 1000;
+    private static final long CLIENT_ID = 1262916892523298918L; // ID genérico temporal
+    private static IPCClient client;
     private static boolean isInitialized = false;
+    private static final long startTimestamp = System.currentTimeMillis() / 1000;
 
     public static void init() {
         if (isInitialized) return;
-
-        DiscordEventHandlers handlers = new DiscordEventHandlers();
-        handlers.ready = (user) -> System.out.println("Discord RPC Listo: " + user.username + "#" + user.discriminator);
-        
-        lib.Discord_Initialize(CLIENT_ID, handlers, true, "");
-        
-        // Empezar hilo de callbacks
-        callbackThread = new Thread(() -> {
-            while (!Thread.currentThread().isInterrupted()) {
-                lib.Discord_RunCallbacks();
-                try {
-                    Thread.sleep(2000);
-                } catch (InterruptedException ignored) {}
-            }
-        });
-        callbackThread.setName("Discord-RPC-Callback-Handler");
-        callbackThread.setDaemon(true); // Se cierra al cerrar la app
-        callbackThread.start();
-        
-        isInitialized = true;
-        updatePresence("En el Menú Principal", "LFZ Launcher");
+        try {
+            client = new IPCClient(CLIENT_ID);
+            client.connect();
+            isInitialized = true;
+            updatePresence("En el Menú Principal", "LFZ Launcher");
+        } catch (Exception e) {
+            System.err.println("Discord RPC no pudo inicializarse: " + e.getMessage());
+        }
     }
 
     public static void updatePresence(String details, String state) {
-        if (!isInitialized) return;
-
-        DiscordRichPresence presence = new DiscordRichPresence();
-        presence.startTimestamp = startTimestamp; // Para que muestre el tiempo transcurrido
-        presence.details = details;
-        presence.state = state;
+        if (!isInitialized || client == null) return;
         
-        // Aquí pones el nombre de las imágenes que subiste a Discord Developer Portal
-        // presence.largeImageKey = "logo"; 
-        // presence.largeImageText = "LFZ Launcher v1.2";
-        
-        lib.Discord_UpdatePresence(presence);
+        try {
+            RichPresence.Builder builder = new RichPresence.Builder()
+                .setDetails(details)
+                .setState(state)
+                .setStartTimestamp(startTimestamp);
+                
+            client.sendRichPresence(builder.build());
+        } catch (Exception e) {}
     }
     
     public static void updatePresencePlaying(String version) {
@@ -62,11 +42,10 @@ public class DiscordRPCService {
     }
 
     public static void shutdown() {
-        if (!isInitialized) return;
-        if (callbackThread != null) {
-            callbackThread.interrupt();
-        }
-        lib.Discord_Shutdown();
+        if (!isInitialized || client == null) return;
+        try {
+            client.close();
+        } catch (Exception e) {}
         isInitialized = false;
     }
 }
