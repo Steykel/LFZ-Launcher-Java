@@ -68,17 +68,23 @@ public class MicrosoftAuthService {
                     .build();
 
                 // --- Paso 1: Solicitar Device Code ---
+                // Usamos el endpoint moderno de Microsoft OAuth2
                 String deviceCodeBody = "client_id=" + CLIENT_ID +
-                    "&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL";
+                    "&scope=XboxLive.signin%20offline_access";
 
                 HttpRequest reqDeviceCode = HttpRequest.newBuilder()
-                    .uri(URI.create("https://login.live.com/oauth20_connect.srf"))
+                    .uri(URI.create("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode"))
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .POST(HttpRequest.BodyPublishers.ofString(deviceCodeBody))
                     .build();
 
                 HttpResponse<String> respDC = http.send(reqDeviceCode, HttpResponse.BodyHandlers.ofString());
+                System.out.println("[MS Auth] Device code response: " + respDC.body());
                 JsonObject dcJson = GSON.fromJson(respDC.body(), JsonObject.class);
+
+                if (!dcJson.has("device_code")) {
+                    throw new Exception("Error al obtener Device Code: " + respDC.body());
+                }
 
                 String verificationUrl = dcJson.get("verification_uri").getAsString();
                 String userCode = dcJson.get("user_code").getAsString();
@@ -120,7 +126,7 @@ public class MicrosoftAuthService {
             Thread.sleep(intervalSecs * 1000L);
 
             HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create("https://login.live.com/oauth20_token.srf"))
+                .uri(URI.create("https://login.microsoftonline.com/consumers/oauth2/v2.0/token"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(pollBody))
                 .build();
@@ -149,7 +155,8 @@ public class MicrosoftAuthService {
         JsonObject props = new JsonObject();
         props.addProperty("AuthMethod", "RPS");
         props.addProperty("SiteName", "user.auth.xboxlive.com");
-        props.addProperty("RpsTicket", msAccessToken);
+        // El prefijo 'd=' es requerido para tokens OAuth2 del endpoint moderno
+        props.addProperty("RpsTicket", "d=" + msAccessToken);
 
         JsonObject body = new JsonObject();
         body.add("Properties", props);
