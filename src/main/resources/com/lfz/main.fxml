@@ -3,6 +3,7 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.shape.SVGPath?>
 <?import javafx.scene.shape.Circle?>
+<?import javafx.scene.shape.Rectangle?>
 <?import javafx.geometry.Insets?>
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.image.Image?>
@@ -17,10 +18,13 @@
             
             <!-- Logo Section -->
             <VBox alignment="CENTER_LEFT" style="-fx-padding: 30 20 40 30;">
-                <ImageView fitHeight="70" preserveRatio="true">
+                <ImageView fitHeight="70" fitWidth="70" preserveRatio="false">
                     <image>
                         <Image url="@images/logolauncher.png" />
                     </image>
+                    <clip>
+                        <Rectangle width="70" height="70" arcWidth="25" arcHeight="25" />
+                    </clip>
                 </ImageView>
             </VBox>
 
