@@ -284,24 +284,72 @@ public class MainController {
         msLoginButton.setDisable(true);
         accountStatusLabel.setText("Iniciando login...");
         
+        // Usaremos un array para guardar la referencia a la ventana y poder cerrarla automáticamente
+        final Alert[] loginDialog = new Alert[1];
+        
         com.lfz.services.MicrosoftAuthService.loginWithDeviceCode(info -> {
             Platform.runLater(() -> {
-                // Mostrar alerta con el código
-                Alert alert = new Alert(Alert.AlertType.INFORMATION);
-                alert.setTitle("Login con Microsoft");
-                alert.setHeaderText("Ve a: " + info.url);
+                // 1. Copiar al portapapeles automáticamente
+                javafx.scene.input.ClipboardContent content = new javafx.scene.input.ClipboardContent();
+                content.putString(info.code);
+                javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
+                
+                // 2. Abrir el navegador automáticamente
+                try {
+                    if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+                        java.awt.Desktop.getDesktop().browse(new java.net.URI(info.url));
+                    }
+                } catch (Exception ex) {
+                    System.err.println("No se pudo abrir el navegador automáticamente.");
+                }
+
+                // 3. Crear una ventana bonita (sin el diseño genérico)
+                Alert alert = new Alert(Alert.AlertType.NONE);
+                loginDialog[0] = alert;
+                alert.setTitle("Inicio de sesión Microsoft");
+                alert.setHeaderText(null);
+                alert.getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
+                
+                // Estilizar panel
+                alert.getDialogPane().setStyle("-fx-background-color: #1e1e24; -fx-text-fill: white; -fx-font-family: 'Segoe UI', sans-serif;");
+                
+                Label titleLabel = new Label("¡Navegador abierto!");
+                titleLabel.setStyle("-fx-text-fill: white; -fx-font-size: 20px; -fx-font-weight: bold;");
+                
+                Label descLabel = new Label("Hemos copiado el código en tu portapapeles.\nSolo pégalo (Ctrl+V) en la ventana que se acaba de abrir.");
+                descLabel.setStyle("-fx-text-fill: #aaaaaa; -fx-font-size: 14px; -fx-text-alignment: center;");
+                descLabel.setWrapText(true);
+                descLabel.setAlignment(Pos.CENTER);
                 
                 TextField codeField = new TextField(info.code);
                 codeField.setEditable(false);
-                codeField.setStyle("-fx-font-size: 18px; -fx-font-weight: bold; -fx-alignment: center;");
+                codeField.setStyle("-fx-background-color: #2b2b36; -fx-text-fill: #4CAF50; -fx-font-size: 28px; -fx-font-weight: bold; -fx-alignment: center; -fx-background-radius: 8px; -fx-padding: 15px; -fx-border-color: #3b3b46; -fx-border-radius: 8px;");
                 
-                VBox vbox = new VBox(10, new Label("Introduce este código:"), codeField);
+                Button openBrowserBtn = new Button("¿No se abrió el navegador?");
+                openBrowserBtn.setStyle("-fx-background-color: transparent; -fx-text-fill: #00a4ef; -fx-cursor: hand; -fx-underline: true;");
+                openBrowserBtn.setOnAction(e -> {
+                    try {
+                        java.awt.Desktop.getDesktop().browse(new java.net.URI(info.url));
+                    } catch (Exception ex) {}
+                });
+                
+                VBox vbox = new VBox(15, titleLabel, descLabel, codeField, openBrowserBtn);
                 vbox.setAlignment(Pos.CENTER);
+                vbox.setStyle("-fx-padding: 30px 20px;");
+                
                 alert.getDialogPane().setContent(vbox);
-                alert.show(); // No showAndWait para que el hilo de login continue
+                
+                // Botón cancelar
+                Button cancelBtn = (Button) alert.getDialogPane().lookupButton(ButtonType.CANCEL);
+                cancelBtn.setText("Cancelar Login");
+                cancelBtn.setStyle("-fx-background-color: #ff4c4c; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand; -fx-background-radius: 5px;");
+                
+                alert.show();
             });
         }, session -> {
             Platform.runLater(() -> {
+                if (loginDialog[0] != null) loginDialog[0].close(); // Cerrar ventana automáticamente
+                
                 currentSession = session;
                 accountStatusLabel.setText("✔ Premium: " + session.username);
                 accountStatusLabel.setStyle("-fx-text-fill: #4CAF50; -fx-font-weight: bold;");
@@ -329,6 +377,7 @@ public class MainController {
             });
         }, error -> {
             Platform.runLater(() -> {
+                if (loginDialog[0] != null) loginDialog[0].close(); // Cerrar ventana en error
                 msLoginButton.setDisable(false);
                 accountStatusLabel.setText("Error: " + error.getMessage());
                 accountStatusLabel.setStyle("-fx-text-fill: red;");
