@@ -20,6 +20,11 @@ import com.lfz.services.ModManagerService;
 import com.lfz.services.ModManagerService.LocalMod;
 import com.lfz.services.ModrinthService;
 import com.lfz.services.ModrinthService.ModResult;
+import com.lfz.services.ShaderManagerService;
+import com.lfz.services.ShaderManagerService.LocalShader;
+import com.lfz.services.ShaderManagerService.ShaderResult;
+import com.lfz.services.ModpackManagerService;
+import com.lfz.services.ModpackManagerService.ModpackResult;
 import com.lfz.models.Instance;
 import com.lfz.models.InstanceStore;
 import java.io.File;
@@ -61,7 +66,29 @@ public class MainController {
     @FXML private TextField searchModField;
     @FXML private Label editStatusLabel;
     @FXML private Button installModButton;
-    
+
+    // Shader fields
+    @FXML private ListView<LocalShader> localShadersList;
+    @FXML private ListView<ShaderResult> apiShadersList;
+    @FXML private TextField searchShaderField;
+    @FXML private Label shaderStatusLabel;
+    @FXML private Label irisWarningLabel;
+    @FXML private Button installShaderButton;
+
+    @FXML private Button settingsBtn;
+    @FXML private Label gpuStatusLabel;
+    @FXML private CheckBox dedicatedGpuCheckBox;
+    @FXML private VBox settingsView;
+
+    // Modpack fields
+    @FXML private VBox modpackView;
+    @FXML private ComboBox<String> searchModpackVersion;
+    @FXML private TextField searchModpackField;
+    @FXML private ListView<ModpackResult> apiModpacksList;
+    @FXML private Label modpackProgressLabel;
+    @FXML private ProgressBar modpackProgressBar;
+    @FXML private Button installModpackButton;
+
     private Preferences prefs = Preferences.userNodeForPackage(MainController.class);
 
     private List<Instance> instances;
@@ -70,6 +97,31 @@ public class MainController {
 
     @FXML
     public void initialize() {
+        // ─── Settings: detect GPU on background thread so UI doesn't freeze ───
+        new Thread(() -> {
+            boolean hasDedicated = com.lfz.services.LauncherSettings.hasDedicatedGpu();
+            java.util.List<String> gpus = com.lfz.services.LauncherSettings.getGpuNames();
+            boolean useDedicated = com.lfz.services.LauncherSettings.getUseDedicatedGpu();
+            Platform.runLater(() -> {
+                if (dedicatedGpuCheckBox != null) {
+                    dedicatedGpuCheckBox.setSelected(useDedicated);
+                    dedicatedGpuCheckBox.setDisable(!hasDedicated);
+                }
+                if (gpuStatusLabel != null) {
+                    if (hasDedicated) {
+                        String gpuName = gpus.stream()
+                            .filter(g -> g.toLowerCase().contains("nvidia") || g.toLowerCase().contains("amd") || g.toLowerCase().contains("radeon") || g.toLowerCase().contains("geforce") || g.toLowerCase().contains("arc"))
+                            .findFirst().orElse("GPU dedicada detectada");
+                        gpuStatusLabel.setText(gpuName);
+                        gpuStatusLabel.setStyle("-fx-text-fill: #4CAF50; -fx-font-size: 11px;");
+                    } else {
+                        gpuStatusLabel.setText("No se detectó GPU dedicada");
+                        gpuStatusLabel.setStyle("-fx-text-fill: #808090; -fx-font-size: 11px;");
+                    }
+                }
+            });
+        }, "gpu-detect").start();
+
         if (avatarCircle != null) {
             String savedAvatar = prefs.get("avatarPath", null);
             if (savedAvatar != null) {
@@ -93,6 +145,21 @@ public class MainController {
             });
             searchDelay.playFromStart();
         });
+
+        if (searchShaderField != null) {
+            PauseTransition shaderSearchDelay = new PauseTransition(Duration.millis(500));
+            searchShaderField.textProperty().addListener((obs, oldText, newText) -> {
+                shaderSearchDelay.setOnFinished(event -> {
+                    if (newText == null || newText.trim().isEmpty()) {
+                        if (apiShadersList != null) apiShadersList.getItems().clear();
+                        if (shaderStatusLabel != null) shaderStatusLabel.setText("");
+                    } else {
+                        searchShadersApi();
+                    }
+                });
+                shaderSearchDelay.playFromStart();
+            });
+        }
 
         apiModsList.setCellFactory(param -> new ListCell<ModResult>() {
             private final HBox hbox = new HBox(10);
@@ -157,6 +224,146 @@ public class MainController {
             }
         });
 
+        if (apiShadersList != null) {
+            apiShadersList.setCellFactory(param -> new ListCell<ShaderResult>() {
+                private final HBox hbox = new HBox(10);
+                private final ImageView imageView = new ImageView();
+                private final Label nameLabel = new Label();
+                private final Label installedBadge = new Label("\u2713 Instalado");
+                private final Region spacer = new Region();
+
+                {
+                    hbox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                    imageView.setFitHeight(32);
+                    imageView.setFitWidth(32);
+                    nameLabel.setStyle("-fx-text-fill: white;");
+                    installedBadge.setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+                    HBox.setHgrow(spacer, javafx.scene.layout.Priority.ALWAYS);
+                    hbox.getChildren().addAll(imageView, nameLabel, spacer, installedBadge);
+                }
+
+                @Override
+                protected void updateItem(ShaderResult item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) {
+                        setText(null);
+                        setGraphic(null);
+                    } else {
+                        nameLabel.setText(item.name);
+                        
+                        // Check if installed by name (since shaders don't have explicit modrinth local cache right now)
+                        boolean installed = false;
+                        Instance currentInst = instanceComboBox.getValue();
+                        if (currentInst != null) {
+                            List<LocalShader> installedShaders = ShaderManagerService.getInstalledShaders(currentInst.getName());
+                            for (LocalShader ls : installedShaders) {
+                                // Simple heuristic: if local shader name contains part of the Modrinth shader name
+                                if (ls.name.toLowerCase().contains(item.name.toLowerCase().split(" ")[0])) {
+                                    installed = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (installed) {
+                            setStyle("-fx-background-color: #111111;");
+                            nameLabel.setStyle("-fx-text-fill: #555555;");
+                            installedBadge.setVisible(true);
+                            installedBadge.setManaged(true);
+                        } else {
+                            setStyle("");
+                            nameLabel.setStyle("-fx-text-fill: white;");
+                            installedBadge.setVisible(false);
+                            installedBadge.setManaged(false);
+                        }
+
+                        // Load icon
+                        if (item.iconUrl != null && !item.iconUrl.isEmpty()) {
+                            String finalUrl = item.iconUrl;
+                            if (finalUrl.endsWith(".webp")) {
+                                try {
+                                    finalUrl = "https://images.weserv.nl/?url=" + java.net.URLEncoder.encode(finalUrl, "UTF-8") + "&output=png";
+                                } catch (Exception e) {}
+                            }
+                            if (!imageCache.containsKey(finalUrl)) {
+                                imageCache.put(finalUrl, new Image(finalUrl, true));
+                            }
+                            imageView.setImage(imageCache.get(finalUrl));
+                        } else {
+                            imageView.setImage(null);
+                        }
+                        setGraphic(hbox);
+                    }
+                }
+            });
+        }
+
+        if (apiModpacksList != null) {
+            apiModpacksList.setCellFactory(param -> new ListCell<ModpackResult>() {
+                private final HBox hbox = new HBox(10);
+                private final ImageView imageView = new ImageView();
+                private final Label nameLabel = new Label();
+
+                {
+                    hbox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                    imageView.setFitHeight(32);
+                    imageView.setFitWidth(32);
+                    nameLabel.setStyle("-fx-text-fill: white;");
+                    hbox.getChildren().addAll(imageView, nameLabel);
+                }
+
+                @Override
+                protected void updateItem(ModpackResult item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null) {
+                        setText(null);
+                        setGraphic(null);
+                    } else {
+                        nameLabel.setText(item.name);
+                        
+                        if (item.iconUrl != null && !item.iconUrl.isEmpty()) {
+                            String finalUrl = item.iconUrl;
+                            if (finalUrl.endsWith(".webp")) {
+                                try {
+                                    finalUrl = "https://images.weserv.nl/?url=" + java.net.URLEncoder.encode(finalUrl, "UTF-8") + "&output=png";
+                                } catch (Exception e) {}
+                            }
+                            if (!imageCache.containsKey(finalUrl)) {
+                                imageCache.put(finalUrl, new Image(finalUrl, true));
+                            }
+                            imageView.setImage(imageCache.get(finalUrl));
+                        } else {
+                            imageView.setImage(null);
+                        }
+                        setGraphic(hbox);
+                    }
+                }
+            });
+        }
+
+        if (searchModpackField != null) {
+            PauseTransition modpackSearchDelay = new PauseTransition(Duration.millis(500));
+            searchModpackField.textProperty().addListener((obs, oldText, newText) -> {
+                modpackSearchDelay.setOnFinished(event -> {
+                    if (newText == null || newText.trim().isEmpty()) {
+                        if (apiModpacksList != null) apiModpacksList.getItems().clear();
+                        if (modpackProgressLabel != null) modpackProgressLabel.setText("");
+                    } else {
+                        searchModpacksApi();
+                    }
+                });
+                modpackSearchDelay.playFromStart();
+            });
+            if (searchModpackVersion != null) {
+                searchModpackVersion.valueProperty().addListener((obs, oldV, newV) -> {
+                    if (searchModpackField.getText() != null && !searchModpackField.getText().trim().isEmpty()) {
+                        searchModpacksApi();
+                    }
+                });
+            }
+        }
+
+
         // Actualizar el botón de instalar cuando cambia la selección de la lista
         apiModsList.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal == null) {
@@ -199,6 +406,36 @@ public class MainController {
         });
         
         loadInstances();
+        com.lfz.services.FabricDownloader.fetchSupportedVersionsAsync(() -> {
+            javafx.application.Platform.runLater(() -> {
+                String current = newInstVersion.getValue();
+                if (current != null) {
+                    boolean fabricSupported = com.lfz.services.FabricDownloader.isFabricSupported(current);
+                    if (!fabricSupported) {
+                        radioVanilla.setSelected(true);
+                        radioFabric.setDisable(true);
+                        radioFabric.setText("Fabric (No Soportado)");
+                    } else {
+                        radioFabric.setDisable(false);
+                        radioFabric.setText("Fabric");
+                    }
+                }
+            });
+        });
+        
+        newInstVersion.valueProperty().addListener((obs, oldVal, newVal) -> {
+            if (newVal != null) {
+                boolean fabricSupported = com.lfz.services.FabricDownloader.isFabricSupported(newVal);
+                if (!fabricSupported) {
+                    radioVanilla.setSelected(true);
+                    radioFabric.setDisable(true);
+                    radioFabric.setText("Fabric (No Soportado)");
+                } else {
+                    radioFabric.setDisable(false);
+                    radioFabric.setText("Fabric");
+                }
+            }
+        });
         
         new Thread(() -> {
             try {
@@ -207,6 +444,11 @@ public class MainController {
                 Platform.runLater(() -> {
                     newInstVersion.getItems().addAll(versiones);
                     newInstVersion.getSelectionModel().select("1.21.1");
+                    
+                    if (searchModpackVersion != null) {
+                        searchModpackVersion.getItems().addAll(versiones);
+                        searchModpackVersion.getSelectionModel().select("1.21.1");
+                    }
                 });
             } catch (Exception e) {}
         }).start();
@@ -313,8 +555,7 @@ public class MainController {
                 alert.setHeaderText(null);
                 alert.getDialogPane().getButtonTypes().add(ButtonType.CANCEL);
                 
-                // Estilizar panel
-                alert.getDialogPane().setStyle("-fx-background-color: #1e1e24; -fx-text-fill: white; -fx-font-family: 'Segoe UI', sans-serif;");
+                styleAlert(alert);
                 
                 Label titleLabel = new Label("¡Navegador abierto!");
                 titleLabel.setStyle("-fx-text-fill: white; -fx-font-size: 20px; -fx-font-weight: bold;");
@@ -390,8 +631,7 @@ public class MainController {
                 errorAlert.setTitle("Error de inicio de sesión");
                 errorAlert.setHeaderText("No se pudo iniciar sesión con Microsoft");
                 errorAlert.setContentText(error.getMessage());
-                // Estilo general de la alerta para que encaje con el launcher
-                errorAlert.getDialogPane().setStyle("-fx-font-family: 'Segoe UI', sans-serif;");
+                styleAlert(errorAlert);
                 errorAlert.showAndWait();
                 
                 error.printStackTrace();
@@ -406,15 +646,14 @@ public class MainController {
         mainView.setVisible(true);
         mainView.setManaged(true);
     }
-    
     @FXML
     public void saveEditInstance() {
         Instance inst = instanceComboBox.getValue();
         if (inst != null) {
             inst.setRam(editInstRam.getValue());
             InstanceStore.saveInstances(instances);
+            prefs.put("lastInstance", inst.getName());
             loadInstances();
-            instanceComboBox.getSelectionModel().select(inst);
         }
         cancelEdit();
     }
@@ -427,7 +666,8 @@ public class MainController {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Eliminar Instancia");
         alert.setHeaderText("Vas a eliminar la instancia: " + inst.getName());
-        alert.setContentText("¿Estás seguro? Esta acción borrará permanentemente todos los mods y archivos de la instancia de tu disco duro.");
+        alert.setContentText("\u00bfEst\u00e1s seguro? Esta acci\u00f3n borrar\u00e1 permanentemente todos los mods y archivos de la instancia de tu disco duro.");
+        styleAlert(alert);
         
         java.util.Optional<ButtonType> result = alert.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
@@ -476,8 +716,8 @@ public class MainController {
         Instance newInst = new Instance(name, ver, type, ram);
         instances.add(newInst);
         InstanceStore.saveInstances(instances);
+        prefs.put("lastInstance", newInst.getName());
         loadInstances();
-        instanceComboBox.getSelectionModel().select(newInst);
         cancelCreate();
     }
 
@@ -593,13 +833,14 @@ public class MainController {
                         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
                         alert.setTitle("⚠ Dependencias Faltantes");
                         alert.setHeaderText("Algunos mods podrían requerir otros mods para funcionar.");
-                        alert.setContentText(ModDependencyAnalyzer.buildAlertMessage(depErrors) + "\n\n¿Deseas iniciar el juego de todos modos?");
+                        alert.setContentText(ModDependencyAnalyzer.buildAlertMessage(depErrors) + "\n\n\u00bfDeseas iniciar el juego de todos modos?");
                         
                         ButtonType btnYes = new ButtonType("Jugar de todos modos", ButtonBar.ButtonData.YES);
                         ButtonType btnNo = new ButtonType("Cancelar", ButtonBar.ButtonData.CANCEL_CLOSE);
                         alert.getButtonTypes().setAll(btnYes, btnNo);
 
                         alert.getDialogPane().setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
+                        styleAlert(alert);
                         
                         java.util.Optional<ButtonType> result = alert.showAndWait();
                         if (result.isPresent() && result.get() == btnYes) {
@@ -624,7 +865,7 @@ public class MainController {
             playButtonLabel.getParent().getParent().setDisable(true);
         }
 
-        JavaManagerService.ensureJava("25", progressMsg -> {
+        JavaManagerService.ensureJava(inst.getVersion(), progressMsg -> {
             Platform.runLater(() -> {
                 if (playButtonLabel != null) {
                     playButtonLabel.setText(progressMsg);
@@ -633,22 +874,23 @@ public class MainController {
             });
         }, () -> {
             Platform.runLater(() -> {
-                // Restaurar botón
+                // Mostrar estado de Iniciando
                 if (playButtonLabel != null) {
-                    playButtonLabel.setText("JUGAR");
-                    playButtonLabel.setStyle("-fx-text-fill: white; -fx-font-size: 26px; -fx-font-weight: 900; -fx-translate-y: 5;");
-                    playButtonLabel.getParent().getParent().setDisable(false);
+                    playButtonLabel.setText("Iniciando...");
+                    playButtonLabel.setStyle("-fx-text-fill: white; -fx-font-size: 20px; -fx-font-weight: 900; -fx-translate-y: 5;");
                 }
 
-                // Ocultar la ventana del launcher
                 javafx.stage.Stage stage = (javafx.stage.Stage) mainView.getScene().getWindow();
-                stage.hide();
                 
                 new Thread(() -> {
                     // Actualizar Discord RPC a "Jugando"
                     com.lfz.services.DiscordRPCService.updatePresencePlaying(inst.getVersion() + " (" + inst.getType() + ")");
                     
-                    MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst);
+                    MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst, () -> {
+                        Platform.runLater(() -> {
+                            stage.hide();
+                        });
+                    });
                     
                     // Volver a mostrar la ventana cuando el juego se cierre
                     Platform.runLater(() -> {
@@ -656,6 +898,13 @@ public class MainController {
                         System.out.println("Juego cerrado. Launcher restaurado.");
                         // Restaurar Discord RPC
                         com.lfz.services.DiscordRPCService.updatePresence("En el Menú Principal", "LFZ Launcher");
+                        
+                        // Restaurar botón JUGAR
+                        if (playButtonLabel != null) {
+                            playButtonLabel.setText("JUGAR");
+                            playButtonLabel.setStyle("-fx-text-fill: white; -fx-font-size: 26px; -fx-font-weight: 900; -fx-translate-y: 5;");
+                            playButtonLabel.getParent().getParent().setDisable(false);
+                        }
                     });
                 }).start();
             });
@@ -669,5 +918,208 @@ public class MainController {
                 }
             });
         });
+    }
+
+    // ─── Settings Panel ───────────────────────────────────────────────────────
+
+    public void openSettings() {
+        if (settingsView != null) {
+            settingsView.setVisible(true);
+            settingsView.setManaged(true);
+        }
+    }
+
+    @FXML
+    public void closeSettings() {
+        if (settingsView != null) {
+            settingsView.setVisible(false);
+            settingsView.setManaged(false);
+        }
+    }
+
+    @FXML
+    public void showModpackModal() {
+        if (modpackView != null) {
+            modpackView.setVisible(true);
+            modpackView.setManaged(true);
+            modpackView.toFront();
+        }
+    }
+
+    @FXML
+    public void closeModpackModal() {
+        if (modpackView != null) {
+            modpackView.setVisible(false);
+            modpackView.setManaged(false);
+        }
+    }
+
+    @FXML
+    public void searchModpacksApi() {
+        String query = searchModpackField.getText().trim();
+        if (query.isEmpty()) return;
+        
+        String version = searchModpackVersion != null ? searchModpackVersion.getValue() : null;
+
+        modpackProgressLabel.setText("Buscando...");
+        new Thread(() -> {
+            try {
+                List<ModpackResult> results = ModpackManagerService.searchModpacks(query, version);
+                Platform.runLater(() -> {
+                    apiModpacksList.getItems().setAll(results);
+                    if (results.isEmpty()) {
+                        modpackProgressLabel.setText("No se encontraron modpacks.");
+                    } else {
+                        modpackProgressLabel.setText(results.size() + " modpacks encontrados.");
+                    }
+                });
+            } catch (Exception e) {
+                Platform.runLater(() -> modpackProgressLabel.setText("Error en la búsqueda."));
+            }
+        }).start();
+    }
+
+    @FXML
+    public void installSelectedModpack() {
+        ModpackResult selected = apiModpacksList.getSelectionModel().getSelectedItem();
+        if (selected == null) return;
+
+        installModpackButton.setDisable(true);
+        modpackProgressBar.setVisible(true);
+        modpackProgressBar.setManaged(true);
+        modpackProgressBar.setProgress(-1); // Indeterminate initially
+        
+        String version = searchModpackVersion != null ? searchModpackVersion.getValue() : null;
+
+        ModpackManagerService.installModpack(selected.id, selected.name, version,
+            (progressMsg) -> Platform.runLater(() -> {
+                modpackProgressLabel.setText(progressMsg);
+                // Approximate progress logic for UI
+                if (progressMsg.contains("Descargando mod ")) {
+                    try {
+                        String[] parts = progressMsg.replace("Descargando mod ", "").replace("...", "").split(" de ");
+                        double current = Double.parseDouble(parts[0]);
+                        double total = Double.parseDouble(parts[1]);
+                        modpackProgressBar.setProgress(current / total);
+                    } catch (Exception ignore) {}
+                } else if (progressMsg.contains("Extrayendo configuraciones")) {
+                    modpackProgressBar.setProgress(0.95);
+                } else if (progressMsg.contains("instalado correctamente")) {
+                    modpackProgressBar.setProgress(1.0);
+                }
+            }),
+            () -> Platform.runLater(() -> {
+                installModpackButton.setDisable(false);
+                modpackProgressBar.setVisible(false);
+                modpackProgressBar.setManaged(false);
+                closeModpackModal();
+                prefs.put("lastInstance", selected.name);
+                loadInstances(); // Reload instances combo box
+            }),
+            (e) -> Platform.runLater(() -> {
+                modpackProgressLabel.setText("Error: " + e.getMessage());
+                installModpackButton.setDisable(false);
+                modpackProgressBar.setVisible(false);
+                modpackProgressBar.setManaged(false);
+
+    
+            })
+        );
+    }
+
+    public void onDedicatedGpuChanged() {
+        if (dedicatedGpuCheckBox != null) {
+            com.lfz.services.LauncherSettings.setUseDedicatedGpu(dedicatedGpuCheckBox.isSelected());
+        }
+    }
+
+    // ─── Shader Panel ─────────────────────────────────────────────────────────
+
+    public void reloadLocalShaders() {
+        Instance inst = instanceComboBox.getValue();
+        if (inst == null || localShadersList == null) return;
+        localShadersList.getItems().setAll(ShaderManagerService.getInstalledShaders(inst.getName()));
+
+        if (irisWarningLabel != null) {
+            boolean hasIris = ShaderManagerService.isIrisInstalled(inst.getName());
+            if (!hasIris) {
+                irisWarningLabel.setText("⚠ Iris Shaders no detectado. Instálalo desde 'Descargar Mods' para usar shaders.");
+                irisWarningLabel.setStyle("-fx-text-fill: #ffaa33; -fx-font-size: 11px;");
+            } else {
+                irisWarningLabel.setText("✔ Iris Shaders detectado. ¡Listo para usar shaders!");
+                irisWarningLabel.setStyle("-fx-text-fill: #4CAF50; -fx-font-size: 11px;");
+            }
+        }
+    }
+
+    public void deleteSelectedShader() {
+        if (localShadersList == null) return;
+        LocalShader selected = localShadersList.getSelectionModel().getSelectedItem();
+        if (selected == null) return;
+        ShaderManagerService.deleteShader(selected);
+        reloadLocalShaders();
+    }
+
+    public void searchShadersApi() {
+        if (searchShaderField == null || apiShadersList == null) return;
+        String query = searchShaderField.getText().trim();
+        if (query.isEmpty()) return;
+
+        if (shaderStatusLabel != null) shaderStatusLabel.setText("Buscando shaders...");
+        apiShadersList.getItems().clear();
+
+        new Thread(() -> {
+            try {
+                List<ShaderResult> results = ShaderManagerService.searchShaders(query);
+                Platform.runLater(() -> {
+                    apiShadersList.getItems().setAll(results);
+                    if (shaderStatusLabel != null) {
+                        shaderStatusLabel.setText(results.isEmpty() ? "Sin resultados." : results.size() + " shader(s) encontrados");
+                    }
+                });
+            } catch (Exception e) {
+                Platform.runLater(() -> {
+                    if (shaderStatusLabel != null) shaderStatusLabel.setText("Error al buscar: " + e.getMessage());
+                });
+            }
+        }, "shader-search").start();
+    }
+
+    public void installSelectedShader() {
+        if (apiShadersList == null) return;
+        ShaderResult selected = apiShadersList.getSelectionModel().getSelectedItem();
+        if (selected == null) return;
+        Instance inst = instanceComboBox.getValue();
+        if (inst == null) return;
+
+        if (installShaderButton != null) installShaderButton.setDisable(true);
+        if (shaderStatusLabel != null) shaderStatusLabel.setText("Instalando...");
+
+        new Thread(() -> {
+            try {
+                ShaderManagerService.installShader(selected.id, inst.getName(), msg ->
+                    Platform.runLater(() -> { if (shaderStatusLabel != null) shaderStatusLabel.setText(msg); })
+                );
+                Platform.runLater(() -> {
+                    reloadLocalShaders();
+                    if (installShaderButton != null) installShaderButton.setDisable(false);
+                });
+            } catch (Exception e) {
+                Platform.runLater(() -> {
+                    if (shaderStatusLabel != null) shaderStatusLabel.setText("Error: " + e.getMessage());
+                    if (installShaderButton != null) installShaderButton.setDisable(false);
+                });
+            }
+        }, "shader-install").start();
+    }
+
+    private void styleAlert(Alert alert) {
+        DialogPane dialogPane = alert.getDialogPane();
+        dialogPane.getStylesheets().add(getClass().getResource("styles.css").toExternalForm());
+        dialogPane.getStyleClass().add("custom-alert");
+        try {
+            javafx.stage.Stage stage = (javafx.stage.Stage) dialogPane.getScene().getWindow();
+            stage.getIcons().add(new Image(getClass().getResourceAsStream("/com/lfz/images/logolauncher.png")));
+        } catch (Exception e) {}
     }
 }

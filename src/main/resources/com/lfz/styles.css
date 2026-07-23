@@ -227,13 +227,33 @@
 .radio-button .radio { -fx-border-color: rgba(255,255,255,0.3); -fx-border-radius: 1em; }
 .radio-button:selected .dot { -fx-background-color: #E63946; }
 
+.tab-pane .tab-header-area .tab-header-background {
+    -fx-background-color: transparent;
+}
+.tab-pane .tab-header-area {
+    -fx-background-color: transparent;
+    -fx-padding: 0 0 5px 0;
+}
 .tab-pane .tab-content-area {
     -fx-background-color: rgba(10, 10, 15, 0.5);
     -fx-border-color: rgba(255,255,255,0.05);
     -fx-border-radius: 0 8px 8px 8px;
     -fx-background-radius: 0 8px 8px 8px;
 }
-.tab { -fx-background-color: transparent; -fx-padding: 5px 15px; }
+.tab { 
+    -fx-background-color: transparent; 
+    -fx-padding: 8px 15px; 
+    -fx-cursor: hand;
+    -fx-background-radius: 8px 8px 0 0;
+}
+.tab:hover {
+    -fx-background-color: rgba(255,255,255,0.03);
+}
+.tab:selected { 
+    -fx-background-color: rgba(231,57,70, 0.1); 
+    -fx-border-color: #E63946;
+    -fx-border-width: 0 0 2px 0;
+}
 .tab .tab-label { -fx-text-fill: #808090; -fx-font-weight: bold; }
 .tab:selected .tab-label { -fx-text-fill: white; }
 
@@ -241,3 +261,79 @@
 .list-view .list-cell { -fx-background-color: transparent; -fx-text-fill: #d0d0d0; -fx-border-width: 0; }
 .list-view .list-cell:hover { -fx-background-color: rgba(255,255,255,0.05); }
 .list-view .list-cell:selected { -fx-background-color: rgba(231,57,70,0.3); -fx-text-fill: white; }
+
+/* ---------- GEAR BUTTON ---------- */
+.gear-btn {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 8px;
+    -fx-cursor: hand;
+    -fx-background-radius: 50%;
+}
+.gear-btn:hover {
+    -fx-background-color: rgba(255,255,255,0.08);
+    -fx-background-radius: 50%;
+}
+.gear-btn:hover .svg-path { -fx-fill: white; }
+
+/* ---------- SETTINGS MODAL ---------- */
+.settings-row {
+    -fx-padding: 14px 0;
+    -fx-border-color: transparent transparent rgba(255,255,255,0.06) transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.settings-checkbox {
+    -fx-cursor: hand;
+}
+.settings-checkbox .box {
+    -fx-background-color: rgba(255,255,255,0.08);
+    -fx-border-color: rgba(255,255,255,0.25);
+    -fx-border-radius: 5px;
+    -fx-background-radius: 5px;
+    -fx-min-width: 22px;
+    -fx-min-height: 22px;
+    -fx-pref-width: 22px;
+    -fx-pref-height: 22px;
+}
+.settings-checkbox:selected .box {
+    -fx-background-color: #E63946;
+    -fx-border-color: #E63946;
+}
+.settings-checkbox:selected .mark {
+    -fx-background-color: white;
+}
+.settings-checkbox .label { -fx-text-fill: transparent; -fx-padding: 0; }
+
+/* Custom Alert Dialog Styles */
+.custom-alert.dialog-pane {
+    -fx-background-color: #15151e;
+    -fx-border-color: rgba(255,255,255,0.1);
+    -fx-border-width: 1px;
+}
+.custom-alert.dialog-pane .header-panel {
+    -fx-background-color: #0f0f15;
+}
+.custom-alert.dialog-pane .label {
+    -fx-text-fill: #e0e0e0;
+    -fx-font-family: 'Segoe UI', sans-serif;
+    -fx-font-size: 13px;
+}
+.custom-alert.dialog-pane .content {
+    -fx-padding: 20px;
+}
+.custom-alert.dialog-pane .button {
+    -fx-background-color: transparent;
+    -fx-text-fill: white;
+    -fx-border-color: rgba(255,255,255,0.2);
+    -fx-border-radius: 6px;
+    -fx-background-radius: 6px;
+    -fx-padding: 8px 15px;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+}
+.custom-alert.dialog-pane .button:hover {
+    -fx-background-color: rgba(220, 53, 69, 0.8);
+    -fx-border-color: transparent;
+}
+

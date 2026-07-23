@@ -17,7 +17,7 @@
         <VBox styleClass="sidebar" prefWidth="280" minWidth="280" alignment="TOP_LEFT" spacing="0">
             
             <!-- Logo Section -->
-            <VBox alignment="CENTER_LEFT" style="-fx-padding: 30 20 40 30;">
+            <HBox alignment="CENTER_LEFT" style="-fx-padding: 30 20 40 20;" spacing="10">
                 <ImageView fitHeight="70" fitWidth="70" preserveRatio="false">
                     <image>
                         <Image url="@images/logolauncher.png" />
@@ -26,7 +26,14 @@
                         <Rectangle width="70" height="70" arcWidth="25" arcHeight="25" />
                     </clip>
                 </ImageView>
-            </VBox>
+                <Region HBox.hgrow="ALWAYS" />
+                <Button fx:id="settingsBtn" onAction="#openSettings" styleClass="gear-btn" focusTraversable="false">
+                    <graphic>
+                        <!-- Gear SVG icon -->
+                        <SVGPath content="M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61 l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41 h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87 C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58 c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54 c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96 c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6 s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z" fill="#a0a0b0" scaleX="1.1" scaleY="1.1" />
+                    </graphic>
+                </Button>
+            </HBox>
 
             <!-- Navigation Menu (Using our controls disguised as a menu) -->
             <VBox spacing="5" style="-fx-padding: 0 15 0 15;">
@@ -38,6 +45,11 @@
                 <HBox alignment="CENTER_LEFT" spacing="15" styleClass="nav-item" onMouseClicked="#showCreateInstance">
                     <SVGPath content="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="#a0a0b0" />
                     <Label text="Nueva Instancia" styleClass="nav-label" />
+                </HBox>
+
+                <HBox alignment="CENTER_LEFT" spacing="15" styleClass="nav-item" onMouseClicked="#showModpackModal">
+                    <SVGPath content="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-5 9h-3v3h-2v-3H7v-2h3v-3h2v3h3v2z" fill="#a0a0b0" />
+                    <Label text="Nuevo Modpack" styleClass="nav-label" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" spacing="15" styleClass="nav-item" onMouseClicked="#showEditInstance">
@@ -78,7 +90,7 @@
         <StackPane styleClass="main-area" HBox.hgrow="ALWAYS">
             
             <!-- Version Label Top Right -->
-            <Label text="v1.3.0" style="-fx-text-fill: rgba(255,255,255,0.4); -fx-font-weight: bold; -fx-font-size: 14px;" StackPane.alignment="TOP_RIGHT">
+            <Label text="v1.3.6" style="-fx-text-fill: rgba(255,255,255,0.4); -fx-font-weight: bold; -fx-font-size: 14px;" StackPane.alignment="TOP_RIGHT">
                 <StackPane.margin>
                     <Insets top="20" right="30" />
                 </StackPane.margin>
@@ -189,7 +201,32 @@
                     <Button fx:id="installModButton" text="Instalar Seleccionado" onAction="#installSelectedMod" styleClass="play-button-small" maxWidth="Infinity" />
                 </VBox>
             </Tab>
+
+            <!-- ─── Shaders tabs ─── -->
+            <Tab text="Shaders">
+                <VBox spacing="8" style="-fx-padding: 10;">
+                    <Label fx:id="irisWarningLabel" text="" wrapText="true" style="-fx-text-fill: #ffaa33; -fx-font-size: 11px;" />
+                    <HBox alignment="CENTER_LEFT" spacing="10">
+                        <Button text="Recargar" onAction="#reloadLocalShaders" styleClass="secondary-button" />
+                        <Button text="Eliminar" onAction="#deleteSelectedShader" styleClass="danger-button" />
+                    </HBox>
+                    <ListView fx:id="localShadersList" minHeight="140" VBox.vgrow="ALWAYS" styleClass="combo-box"/>
+                </VBox>
+            </Tab>
+
+            <Tab text="Buscar Shaders">
+                <VBox spacing="10" style="-fx-padding: 10;">
+                    <HBox spacing="10">
+                        <TextField fx:id="searchShaderField" promptText="Buscar shader..." HBox.hgrow="ALWAYS" styleClass="text-input"/>
+                        <Button text="Buscar" onAction="#searchShadersApi" styleClass="play-button-small" style="-fx-padding: 5px 10px;" />
+                    </HBox>
+                    <ListView fx:id="apiShadersList" minHeight="140" VBox.vgrow="ALWAYS" styleClass="combo-box" />
+                    <Label fx:id="shaderStatusLabel" text="" style="-fx-text-fill: #a0a0a0; -fx-font-size: 11px;" />
+                    <Button fx:id="installShaderButton" text="Instalar Shader Seleccionado" onAction="#installSelectedShader" styleClass="play-button-small" maxWidth="Infinity" />
+                </VBox>
+            </Tab>
         </TabPane>
+
 
         <HBox spacing="15" alignment="CENTER">
             <Button text="Eliminar Instancia" onAction="#deleteInstance" styleClass="danger-button" style="-fx-background-color: transparent;" />
@@ -197,4 +234,54 @@
             <Button text="Cerrar y Guardar" onAction="#saveEditInstance" styleClass="play-button-small" prefWidth="160" />
         </HBox>
     </VBox>
+
+    <!-- Settings Modal -->
+    <VBox alignment="CENTER" spacing="0" maxWidth="400" fx:id="settingsView" visible="false" managed="false" styleClass="modal-glass" StackPane.alignment="CENTER">
+        <Label text="CONFIGURACIÓN DEL LAUNCHER" styleClass="modal-title" style="-fx-padding: 0 0 5 0;"/>
+
+        <!-- GPU Section -->
+        <VBox spacing="0" style="-fx-padding: 20 25 20 25;" maxWidth="370">
+            <Label text="RENDIMIENTO" style="-fx-text-fill: #E63946; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 0 0 12 0;" />
+
+            <HBox alignment="CENTER_LEFT" spacing="15" styleClass="settings-row">
+                <VBox HBox.hgrow="ALWAYS" spacing="3">
+                    <Label text="Usar tarjeta gráfica dedicada" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 13px;" />
+                    <Label fx:id="gpuStatusLabel" text="Detectando..." style="-fx-text-fill: #808090; -fx-font-size: 11px;" />
+                </VBox>
+                <CheckBox fx:id="dedicatedGpuCheckBox" styleClass="settings-checkbox" onAction="#onDedicatedGpuChanged" />
+            </HBox>
+        </VBox>
+
+        <Region prefHeight="10" />
+        <HBox spacing="15" alignment="CENTER" style="-fx-padding: 0 0 25 0;">
+            <Button text="Cerrar" onAction="#closeSettings" styleClass="secondary-button" prefWidth="145"/>
+        </HBox>
+    </VBox>
+
+    <!-- Modpack Modal -->
+    <VBox alignment="TOP_CENTER" spacing="15" maxWidth="500" maxHeight="550" fx:id="modpackView" visible="false" managed="false" styleClass="modal-glass" StackPane.alignment="CENTER">
+        <Label text="INSTALAR MODPACK" styleClass="modal-title" />
+        <Label text="Busca e instala modpacks completos desde Modrinth" style="-fx-text-fill: #a0a0b0; -fx-font-size: 13px;" />
+
+        <HBox spacing="10" style="-fx-padding: 10 20 0 20;">
+            <ComboBox fx:id="searchModpackVersion" styleClass="combo-box-dark" prefWidth="120" promptText="Versión" />
+            <TextField fx:id="searchModpackField" promptText="Buscar modpack (ej. Fabulously Optimized)..." HBox.hgrow="ALWAYS" styleClass="text-input"/>
+            <Button text="Buscar" onAction="#searchModpacksApi" styleClass="play-button-small" style="-fx-padding: 5px 10px;" />
+        </HBox>
+
+        <VBox style="-fx-padding: 0 20 0 20;" VBox.vgrow="ALWAYS" spacing="10">
+            <ListView fx:id="apiModpacksList" VBox.vgrow="ALWAYS" styleClass="combo-box" />
+        </VBox>
+
+        <VBox alignment="CENTER" spacing="10" style="-fx-padding: 10 20 10 20;">
+            <Label fx:id="modpackProgressLabel" text="" style="-fx-text-fill: #4CAF50; -fx-font-weight: bold; -fx-font-size: 13px;" />
+            <ProgressBar fx:id="modpackProgressBar" prefWidth="400" progress="0.0" visible="false" managed="false" />
+        </VBox>
+
+        <HBox spacing="15" alignment="CENTER" style="-fx-padding: 0 0 25 0;">
+            <Button text="Cancelar" onAction="#closeModpackModal" styleClass="secondary-button" prefWidth="120"/>
+            <Button fx:id="installModpackButton" text="Instalar Modpack Seleccionado" onAction="#installSelectedModpack" styleClass="play-button-small" prefWidth="250" />
+        </HBox>
+    </VBox>
+
 </StackPane>

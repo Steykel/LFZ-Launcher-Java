@@ -2,6 +2,8 @@ package com.lfz.services;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
@@ -9,12 +11,14 @@ import java.nio.file.StandardCopyOption;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import com.lfz.utils.VersionParser;
 import com.lfz.models.Instance;
 
 public class MinecraftLauncherService {
 
-    public static void launchMinecraft(File gameDir, String username, Instance instance) {
+    public static void launchMinecraft(File gameDir, String username, Instance instance, Runnable onGameStarted) {
         String version = instance.getVersion();
         System.out.println("Iniciando preparacion para lanzar " + instance.getName() + " (" + instance.getType() + ") - v" + version);
         
@@ -54,12 +58,21 @@ public class MinecraftLauncherService {
             if (!instanceDir.exists()) instanceDir.mkdirs();
 
             List<String> command = new ArrayList<>();
-            command.add(findBestJavaExecutable());
+            String reqJava = JavaManagerService.getRequiredJavaVersion(version);
+            File javaExe = JavaManagerService.getLocalJavaExecutable(reqJava);
+            command.add(javaExe != null ? javaExe.getAbsolutePath() : "java");
             command.add("-Xmx" + instance.getRam());
 
             // LWJGL 3 (Minecraft 1.19+) usa acceso nativo restringido en Java 17+.
             // Sin este flag, Java 25 bloquea la carga de .dll/.so y crashea con NoClassDefFoundError.
-            command.add("--enable-native-access=ALL-UNNAMED");
+            if (!"8".equals(reqJava)) {
+                command.add("--enable-native-access=ALL-UNNAMED");
+            } else {
+                // FIX DPI scaling para versiones antiguas con LWJGL 2 (ej: 1.8.9).
+                // En Windows 10/11 con escala >100%, el renderizado se queda en la esquina.
+                // Desactivar la escala DPI de Java2D fuerza al proceso a usar el DPI real.
+                command.add("-Dsun.java2d.dpiaware=false");
+            }
 
             // Nativos: tanto java.library.path como org.lwjgl.librarypath son necesarios
             // porque LWJGL 3 consulta su propia propiedad primero.
@@ -107,6 +120,16 @@ public class MinecraftLauncherService {
             
             String classPathUnido = String.join(File.pathSeparator, unicas.values());
             command.add(classPathUnido);
+
+            // IMPORTANTE para LWJGL 2 (Legacy 1.8.9 y menores): Extraer las .dll de los JARs de natives
+            if (minorVersion(version) <= 12) { // Versiones antiguas usan LWJGL 2, donde la extracción física es OBLIGATORIA
+                System.out.println("Extrayendo binarios nativos para LWJGL 2...");
+                for (String jarPath : unicas.values()) {
+                    if (jarPath.contains("natives") || jarPath.contains("legacyfabric")) {
+                        extractNativeLibraries(new File(jarPath), nativesDir);
+                    }
+                }
+            }
             
             // Clase principal
             if ("FABRIC".equals(instance.getType())) {
@@ -139,18 +162,53 @@ public class MinecraftLauncherService {
                 command.add("--accessToken");
                 command.add("0");
             }
+            // Requerido por versiones antiguas (1.7 - 1.12)
+            command.add("--userProperties");
+            command.add("{}");
+            
+            // Resolución por defecto para evitar ventana en miniatura o texturas rotas
+            command.add("--width");
+            command.add("854");
+            command.add("--height");
+            command.add("480");
 
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.directory(instanceDir); 
-            pb.redirectErrorStream(true); 
+            pb.redirectErrorStream(true);
+
+            // Aplicar preferencia de GPU (usa tarjeta dedicada si el usuario lo activó)
+            LauncherSettings.applyGpuPreferenceToProcess(pb);
 
             System.out.println("!Ejecutando proceso!");
             Process process = pb.start();
+            
+            // Watchdog para ocultar el launcher después de un tiempo máximo si no detectamos los logs
+            int minor = minorVersion(version);
+            int maxDelay = (minor >= 13 || minor == 99) ? 12000 : 5000; 
+            boolean[] started = {false};
+            
+            new Thread(() -> {
+                try { Thread.sleep(maxDelay); } catch(Exception e){}
+                if (!started[0] && onGameStarted != null) {
+                    started[0] = true;
+                    onGameStarted.run();
+                }
+            }).start();
             
             BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
             String line;
             while ((line = reader.readLine()) != null) {
                 System.out.println("[Minecraft] " + line);
+                
+                // Detectar si el juego ya inicializó su ventana o librerías principales
+                if (!started[0] && onGameStarted != null) {
+                    String lower = line.toLowerCase();
+                    if (lower.contains("lwjgl") || lower.contains("openal") || lower.contains("sound engine") 
+                        || lower.contains("backend library") || lower.contains("setting user")) {
+                        started[0] = true;
+                        onGameStarted.run();
+                    }
+                }
             }
             
             System.out.println("Cerrado con codigo: " + process.waitFor());
@@ -160,141 +218,37 @@ public class MinecraftLauncherService {
         }
     }
 
-    /**
-     * Encuentra el mejor ejecutable de Java disponible en el sistema.
-     * Da prioridad a versiones más nuevas y evita usar el mismo JDK con el
-     * que VS Code ejecuta el launcher, que puede ser demasiado antiguo para
-     * lanzar versiones recientes de Minecraft.
-     */
-    private static String findBestJavaExecutable() {
-        // 0. Prioridad absoluta: Java descargado localmente por el launcher (Java 25 portable)
-        java.io.File localJava25 = JavaManagerService.getLocalJavaExecutable("25");
-        if (localJava25 != null && localJava25.exists()) {
-            System.out.println("[Launcher] Usando Java 25 portable del launcher: " + localJava25.getAbsolutePath());
-            return localJava25.getAbsolutePath();
-        }
-
-        // 1. Intentar con el JVM actual (puede ser el de VS Code, ej: JDK 21)
-        String currentJavaHome = System.getProperty("java.home");
-        int currentMajor = parseMajorJavaVersion(System.getProperty("java.version"));
-        System.out.println("[Launcher] JVM actual: " + currentJavaHome + " (Java " + currentMajor + ")");
-
-        String bestPath = null;
-        int bestVersion = 0;
-
-        // 2. Buscar en directorios comunes de instalación de JDK en Windows
-        String[] searchRoots = {
-            "C:\\Program Files\\Eclipse Adoptium",
-            "C:\\Program Files\\Microsoft",
-            "C:\\Program Files\\Java",
-            "C:\\Program Files\\Zulu",
-            "C:\\Program Files\\BellSoft",
-            "C:\\Program Files\\SapMachine",
-        };
-
-        for (String root : searchRoots) {
-            File rootDir = new File(root);
-            if (!rootDir.exists()) continue;
-            File[] jdkDirs = rootDir.listFiles(f -> f.isDirectory());
-            if (jdkDirs == null) continue;
-            for (File jdkDir : jdkDirs) {
-                File javaExe = new File(jdkDir, "bin\\java.exe");
-                if (!javaExe.exists()) continue;
-                int ver = getJavaMajorVersionFromExe(javaExe.getAbsolutePath());
-                System.out.println("[Launcher] Java encontrado: " + javaExe.getAbsolutePath() + " (Java " + ver + ")");
-                if (ver >= 17 && ver > bestVersion) {
-                    bestVersion = ver;
-                    bestPath = javaExe.getAbsolutePath();
-                }
+    private static int minorVersion(String version) {
+        try {
+            String[] parts = version.split("\\.");
+            if (parts.length > 1) {
+                return Integer.parseInt(parts[1]);
             }
-        }
-
-        // 3. Buscar en el PATH del sistema (variables de entorno originales)
-        //    Saltamos el directorio del JVM actual para no volver a encontrar el mismo.
-        String pathEnv = System.getenv("PATH");
-        if (pathEnv != null) {
-            for (String dir : pathEnv.split(File.pathSeparator)) {
-                File javaExe = new File(dir.trim(), "java.exe");
-                if (!javaExe.exists()) javaExe = new File(dir.trim(), "java");
-                if (!javaExe.exists()) continue;
-                // Saltar si apunta al mismo java.home del JVM actual
-                if (currentJavaHome != null && javaExe.getAbsolutePath().startsWith(currentJavaHome)) continue;
-                int ver = getJavaMajorVersionFromExe(javaExe.getAbsolutePath());
-                System.out.println("[Launcher] Java en PATH: " + javaExe.getAbsolutePath() + " (Java " + ver + ")");
-                if (ver >= 17 && ver > bestVersion) {
-                    bestVersion = ver;
-                    bestPath = javaExe.getAbsolutePath();
-                }
-            }
-        }
-
-        // 4. Si encontramos algo mejor que el JVM actual, usarlo
-        if (bestPath != null && bestVersion > currentMajor) {
-            System.out.println("[Launcher] Usando Java " + bestVersion + " para Minecraft: " + bestPath);
-            return bestPath;
-        }
-
-        // 5. Si el JVM actual ya es suficiente (>= 17), usarlo directamente por ruta absoluta
-        if (currentMajor >= 17 && currentJavaHome != null) {
-            String path = currentJavaHome + File.separator + "bin" + File.separator + "java.exe";
-            if (new File(path).exists()) {
-                System.out.println("[Launcher] Usando JVM actual: " + path);
-                return path;
-            }
-        }
-
-        // 6. Fallback: usar 'java' del PATH (comportamiento original)
-        System.out.println("[Launcher] Fallback: usando 'java' del PATH");
-        return "java";
+        } catch (Exception e) {}
+        return 99; // Assume modern if parse fails
     }
 
-    /**
-     * Obtiene la versión mayor de un ejecutable de Java dado su ruta.
-     * Ejecuta 'java -version' y parsea la salida.
-     */
-    private static int getJavaMajorVersionFromExe(String javaPath) {
-        try {
-            ProcessBuilder pb = new ProcessBuilder(javaPath, "-version");
-            pb.redirectErrorStream(true);
-            Process p = pb.start();
-            BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream()));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                // Formato: openjdk version "25.0.3" o java version "1.8.0_311"
-                if (line.contains("version")) {
-                    int start = line.indexOf('"');
-                    int end = line.lastIndexOf('"');
-                    if (start >= 0 && end > start) {
-                        String ver = line.substring(start + 1, end);
-                        return parseMajorJavaVersion(ver);
+    private static void extractNativeLibraries(File jarFile, File nativesDir) {
+        if (!jarFile.exists()) return;
+        try (ZipInputStream zis = new ZipInputStream(new FileInputStream(jarFile))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (!entry.isDirectory() && (name.endsWith(".dll") || name.endsWith(".so") || name.endsWith(".dylib") || name.endsWith(".jnilib"))) {
+                    File outFile = new File(nativesDir, name.substring(name.lastIndexOf('/') + 1)); // Flatten structure
+                    if (!outFile.exists()) {
+                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                            byte[] buffer = new byte[1024];
+                            int len;
+                            while ((len = zis.read(buffer)) > 0) {
+                                fos.write(buffer, 0, len);
+                            }
+                        }
                     }
                 }
             }
-            p.waitFor();
         } catch (Exception e) {
-            // Ignorar silenciosamente
-        }
-        return 0;
-    }
-
-    /**
-     * Parsea la versión mayor de un string de versión Java.
-     * Maneja formatos "1.8.x" (Java 8) y "17.x" / "25.x" (Java 17+).
-     */
-    private static int parseMajorJavaVersion(String version) {
-        if (version == null) return 0;
-        try {
-            // Quitar sufijos como "-ea", "+9", etc.
-            version = version.split("[+\\-]")[0];
-            String[] parts = version.split("\\.");
-            int major = Integer.parseInt(parts[0]);
-            // Formato antiguo: "1.8.x" -> Java 8
-            if (major == 1 && parts.length > 1) {
-                return Integer.parseInt(parts[1]);
-            }
-            return major;
-        } catch (Exception e) {
-            return 0;
+            System.err.println("Error extrayendo nativos de " + jarFile.getName() + ": " + e.getMessage());
         }
     }
 }

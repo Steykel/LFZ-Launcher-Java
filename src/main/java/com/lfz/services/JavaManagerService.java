@@ -59,10 +59,37 @@ public class JavaManagerService {
     }
 
     /**
-     * Descarga y extrae el JRE desde Adoptium si no existe.
+     * Determina la versión de Java necesaria según la versión de Minecraft.
      */
-    public static void ensureJava(String version, Consumer<String> progressCallback, Runnable onComplete, Consumer<Exception> onError) {
-        if (isJavaInstalled(version)) {
+    public static String getRequiredJavaVersion(String mcVersion) {
+        try {
+            java.util.regex.Pattern p = java.util.regex.Pattern.compile("1\\.(\\d+)(?:\\.(\\d+))?");
+            java.util.regex.Matcher m = p.matcher(mcVersion);
+            if (m.find()) {
+                int minor = Integer.parseInt(m.group(1));
+                int patch = m.group(2) != null ? Integer.parseInt(m.group(2)) : 0;
+                
+                if (minor <= 16) return "8";
+                if (minor == 17) return "16";
+                if (minor == 18 || minor == 19) return "17";
+                if (minor == 20 && patch < 5) return "17";
+                if (minor == 21) return "21"; // Java 21 para 1.20.5+ y 1.21.x
+                return "25"; // Java 25 para 1.22+
+            }
+            // Si no tiene formato 1.x (ej: snapshots 26.2, modpacks), asumimos la última versión.
+            return "25"; 
+        } catch (Exception e) {
+            return "25"; // Fallback seguro
+        }
+    }
+
+    /**
+     * Descarga y extrae el JRE desde Adoptium si no existe, basado en la versión de Minecraft.
+     */
+    public static void ensureJava(String mcVersion, Consumer<String> progressCallback, Runnable onComplete, Consumer<Exception> onError) {
+        String javaVersion = getRequiredJavaVersion(mcVersion);
+        
+        if (isJavaInstalled(javaVersion)) {
             onComplete.run();
             return;
         }
@@ -75,9 +102,9 @@ public class JavaManagerService {
                 // Fallback a 21 si 25 da problemas, pero usamos el que pida el método.
                 // Usamos "ga" (General Availability). Si en el futuro falla 25/ga porque no ha salido, 
                 // se podría cambiar la API a "ea" o manejar el HTTP 404.
-                String urlStr = String.format("https://api.adoptium.net/v3/binary/latest/%s/ga/%s/%s/jre/hotspot/normal/eclipse", version, os, arch);
+                String urlStr = String.format("https://api.adoptium.net/v3/binary/latest/%s/ga/%s/%s/jre/hotspot/normal/eclipse", javaVersion, os, arch);
                 
-                progressCallback.accept("Obteniendo Java " + version + "...");
+                progressCallback.accept("Obteniendo Java " + javaVersion + "...");
                 
                 URL url = new URL(urlStr);
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
@@ -85,9 +112,9 @@ public class JavaManagerService {
                 
                 int responseCode = conn.getResponseCode();
                 
-                // Si 'ga' no existe (ej. Java 25 aún no tiene GA), intentamos con 'ea'
+                // Si 'ga' no existe intentamos con 'ea'
                 if (responseCode == 404) {
-                    urlStr = String.format("https://api.adoptium.net/v3/binary/latest/%s/ea/%s/%s/jre/hotspot/normal/eclipse", version, os, arch);
+                    urlStr = String.format("https://api.adoptium.net/v3/binary/latest/%s/ea/%s/%s/jre/hotspot/normal/eclipse", javaVersion, os, arch);
                     url = new URL(urlStr);
                     conn = (HttpURLConnection) url.openConnection();
                     conn.setInstanceFollowRedirects(true);
@@ -110,13 +137,13 @@ public class JavaManagerService {
                 File runtimesFolder = new File(FileManager.getGameDirectory(), RUNTIMES_DIR);
                 if (!runtimesFolder.exists()) runtimesFolder.mkdirs();
                 
-                File targetDir = new File(runtimesFolder, "java-" + version);
+                File targetDir = new File(runtimesFolder, "java-" + javaVersion);
                 if (targetDir.exists()) {
                     FileManager.deleteDirectory(targetDir); // Limpiar intento anterior
                 }
                 targetDir.mkdirs();
                 
-                File tempZip = new File(runtimesFolder, "java-" + version + "-temp.zip");
+                File tempZip = new File(runtimesFolder, "java-" + javaVersion + "-temp.zip");
                 
                 try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(tempZip)) {
                     byte[] buffer = new byte[8192];
@@ -147,7 +174,7 @@ public class JavaManagerService {
                 tempZip.delete();
                 
                 // Verificar que se extrajo bien
-                if (getLocalJavaExecutable(version) == null) {
+                if (getLocalJavaExecutable(javaVersion) == null) {
                     throw new RuntimeException("El ejecutable de Java no se encontró después de extraer.");
                 }
                 

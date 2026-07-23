@@ -30,7 +30,10 @@ public class FabricLibDownloader {
                     String[] parts = name.split(":");
                     if(parts.length >= 3) {
                         String pkg = parts[0].replace('.', '/');
-                        String relPath = pkg + "/" + parts[1] + "/" + parts[2] + "/" + parts[1] + "-" + parts[2] + ".jar";
+                        String artifact = parts[1];
+                        String version = parts[2];
+                        String classifier = parts.length > 3 ? "-" + parts[3] : "";
+                        String relPath = pkg + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
                         String finalUrl = baseUrl + relPath;
                         
                         File targetFile = new File(gameDir, "libraries/" + relPath);
@@ -40,7 +43,7 @@ public class FabricLibDownloader {
                             try (InputStream in = new URL(finalUrl).openStream()) {
                                 Files.copy(in, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
                             } catch (Exception ex) {
-                                // Ignorar minor err
+                                System.out.println("     [Error] No se pudo descargar: " + finalUrl);
                             }
                         }
                     }

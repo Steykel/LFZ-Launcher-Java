@@ -11,3 +11,8 @@ target/
 *.iws
 *.iml
 *.ipr
+installer-output/
+*.exe
+*.txt
+restore.py
+head_*.java
