@@ -67,14 +67,15 @@ public class ModpackManagerService {
         return results;
     }
 
-    public static void installModpack(String projectId, String projectName, String version, Consumer<String> onProgress, Runnable onComplete, Consumer<Exception> onError) {
+    public static void installModpack(String projectId, String projectName, String version, Consumer<String> onProgress, Consumer<String> onComplete, Consumer<Exception> onError) {
         new Thread(() -> {
             try {
                 onProgress.accept("Obteniendo versiones del modpack...");
                 
                 String urlString = BASE_URL + "/project/" + projectId + "/version";
                 if (version != null && !version.isEmpty()) {
-                    urlString += "?game_versions=[\"" + version + "\"]";
+                    String encodedVersion = URLEncoder.encode("[\"" + version + "\"]", "UTF-8");
+                    urlString += "?game_versions=" + encodedVersion;
                 }
                 
                 HttpURLConnection conn = (HttpURLConnection) new URL(urlString).openConnection();
@@ -86,11 +87,66 @@ public class ModpackManagerService {
 
                 JsonArray versions = JsonParser.parseReader(new InputStreamReader(conn.getInputStream())).getAsJsonArray();
                 if (versions.size() == 0) {
-                    throw new Exception("El modpack no tiene versiones publicadas.");
+                    throw new Exception("El modpack no tiene versiones publicadas para esta versión del juego.");
                 }
 
-                JsonObject latestVersion = versions.get(0).getAsJsonObject();
-                JsonArray files = latestVersion.getAsJsonArray("files");
+                // Agrupar la última versión disponible por cada cargador (loader)
+                java.util.Map<String, JsonObject> loaderVersions = new java.util.HashMap<>();
+                for (JsonElement el : versions) {
+                    JsonObject vObj = el.getAsJsonObject();
+                    if (vObj.has("loaders")) {
+                        JsonArray loaders = vObj.getAsJsonArray("loaders");
+                        for (JsonElement lEl : loaders) {
+                            String loaderName = lEl.getAsString().toLowerCase();
+                            // Como la API devuelve ordenado del más reciente al más antiguo,
+                            // solo guardamos el primero que encontramos para cada cargador.
+                            if (!loaderVersions.containsKey(loaderName)) {
+                                loaderVersions.put(loaderName, vObj);
+                            }
+                        }
+                    }
+                }
+
+                JsonObject selectedVersion = null;
+
+                if (loaderVersions.isEmpty()) {
+                    // Si por alguna razón no hay loaders declarados, tomamos el primero
+                    selectedVersion = versions.get(0).getAsJsonObject();
+                } else if (loaderVersions.size() == 1) {
+                    // Solo hay un cargador disponible
+                    selectedVersion = loaderVersions.values().iterator().next();
+                } else {
+                    // Hay múltiples cargadores (ej. fabric y forge)
+                    // Pausamos el hilo en background y pedimos al usuario que elija
+                    java.util.List<String> options = new ArrayList<>(loaderVersions.keySet());
+                    java.util.concurrent.CompletableFuture<String> future = new java.util.concurrent.CompletableFuture<>();
+                    
+                    javafx.application.Platform.runLater(() -> {
+                        javafx.scene.control.ChoiceDialog<String> dialog = new javafx.scene.control.ChoiceDialog<>(options.get(0), options);
+                        dialog.setTitle("Elegir Cargador");
+                        dialog.setHeaderText("Este modpack soporta múltiples cargadores.");
+                        dialog.setContentText("Por favor elige el cargador a instalar:");
+                        
+                        // Aplicar un estilo oscuro básico
+                        dialog.getDialogPane().setStyle("-fx-background-color: #202028; -fx-text-fill: white;");
+                        dialog.getDialogPane().lookupAll(".label").forEach(n -> n.setStyle("-fx-text-fill: white;"));
+                        
+                        java.util.Optional<String> result = dialog.showAndWait();
+                        if (result.isPresent()) {
+                            future.complete(result.get());
+                        } else {
+                            future.complete(null); // Cancelado
+                        }
+                    });
+                    
+                    String chosenLoader = future.get(); // Esperar la respuesta del usuario
+                    if (chosenLoader == null) {
+                        throw new Exception("Instalación cancelada por el usuario.");
+                    }
+                    selectedVersion = loaderVersions.get(chosenLoader);
+                }
+
+                JsonArray files = selectedVersion.getAsJsonArray("files");
                 
                 String downloadUrl = null;
                 for (JsonElement fEl : files) {
@@ -136,7 +192,7 @@ public class ModpackManagerService {
 
                 JsonObject deps = indexJson.getAsJsonObject("dependencies");
                 String mcVersion = deps.has("minecraft") ? deps.get("minecraft").getAsString() : "1.20.1";
-                String loader = deps.has("fabric-loader") ? "fabric" : (deps.has("forge") ? "forge" : "vanilla");
+                String loader = deps.has("fabric-loader") ? "fabric" : (deps.has("neoforge") ? "neoforge" : (deps.has("forge") ? "forge" : "vanilla"));
                 
                 onProgress.accept("Creando instancia " + projectName + "...");
                 
@@ -155,6 +211,10 @@ public class ModpackManagerService {
                 instanceMeta.addProperty("loader", loader);
                 if (loader.equals("fabric") && deps.has("fabric-loader")) {
                     instanceMeta.addProperty("loaderVersion", deps.get("fabric-loader").getAsString());
+                } else if (loader.equals("forge") && deps.has("forge")) {
+                    instanceMeta.addProperty("loaderVersion", deps.get("forge").getAsString());
+                } else if (loader.equals("neoforge") && deps.has("neoforge")) {
+                    instanceMeta.addProperty("loaderVersion", deps.get("neoforge").getAsString());
                 }
 
                 File metaFile = new File(newInstanceDir, "instance.json");
@@ -212,11 +272,29 @@ public class ModpackManagerService {
                 
                 tempMrpack.delete();
                 
+                String typeStr = "VANILLA";
+                if (loader.equalsIgnoreCase("fabric")) typeStr = "FABRIC";
+                else if (loader.equalsIgnoreCase("forge")) typeStr = "FORGE";
+                else if (loader.equalsIgnoreCase("neoforge")) typeStr = "NEOFORGE";
+                
+                List<com.lfz.models.Instance> globalInstances = com.lfz.models.InstanceStore.loadInstances();
+                boolean exists = false;
+                for (com.lfz.models.Instance inst : globalInstances) {
+                    if (inst.getName().equals(safeName)) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) {
+                    globalInstances.add(new com.lfz.models.Instance(safeName, mcVersion, typeStr, "4G"));
+                    com.lfz.models.InstanceStore.saveInstances(globalInstances);
+                }
+                
                 onProgress.accept("¡Modpack instalado correctamente!");
                 Thread.sleep(1000); // Give user a second to read success message
                 
                 if (onComplete != null) {
-                    onComplete.run();
+                    onComplete.accept(safeName);
                 }
 
             } catch (Exception e) {

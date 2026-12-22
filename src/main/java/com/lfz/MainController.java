@@ -51,6 +51,9 @@ public class MainController {
     @FXML private TextField newInstName;
     @FXML private RadioButton radioVanilla;
     @FXML private RadioButton radioFabric;
+    @FXML private RadioButton radioOptifine;
+    @FXML private RadioButton radioForge;
+    @FXML private RadioButton radioNeoForge;
     @FXML private ComboBox<String> newInstVersion;
     @FXML private ComboBox<String> newInstRam;
     
@@ -78,6 +81,7 @@ public class MainController {
     @FXML private Button settingsBtn;
     @FXML private Label gpuStatusLabel;
     @FXML private CheckBox dedicatedGpuCheckBox;
+    @FXML private CheckBox showLogsCheckBox;
     @FXML private VBox settingsView;
 
     // Modpack fields
@@ -89,14 +93,53 @@ public class MainController {
     @FXML private ProgressBar modpackProgressBar;
     @FXML private Button installModpackButton;
 
+    @FXML private Label currentVersionLabel;
+    @FXML private Button updateButton;
+
+    public static final String CURRENT_VERSION = "1.3.23";
+    private String updateDownloadUrl = null;
+
     private Preferences prefs = Preferences.userNodeForPackage(MainController.class);
 
     private List<Instance> instances;
+    private File gameDir;
+    
+    // Cached list of supported OptiFine versions from GitHub
+
 
     private java.util.Map<String, Image> imageCache = new java.util.HashMap<>();
 
     @FXML
     public void initialize() {
+        if (currentVersionLabel != null) {
+            currentVersionLabel.setText("v" + CURRENT_VERSION);
+        }
+
+        com.lfz.services.UpdateCheckerService.checkForUpdates(CURRENT_VERSION, (url) -> {
+            javafx.application.Platform.runLater(() -> {
+                updateDownloadUrl = url;
+                if (updateButton != null) {
+                    updateButton.setVisible(true);
+                    updateButton.setManaged(true);
+                    updateButton.setOnAction(e -> {
+                        try {
+                            java.awt.Desktop.getDesktop().browse(new java.net.URI("https://lfz-launcher.online"));
+                        } catch (Exception ex) {
+                            System.err.println("Error abriendo web: " + ex.getMessage());
+                        }
+                    });
+                }
+            });
+        });
+
+        gameDir = new File(System.getenv("APPDATA"), ".lfzlauncher");
+        if (!gameDir.exists()) {
+            gameDir.mkdirs();
+        }
+
+        // Fetch OptiFine supported versions async to avoid UI freeze
+        com.lfz.services.OptifineManagerService.fetchSupportedVersionsAsync(null);
+
         // ─── Settings: detect GPU on background thread so UI doesn't freeze ───
         new Thread(() -> {
             boolean hasDedicated = com.lfz.services.LauncherSettings.hasDedicatedGpu();
@@ -383,8 +426,12 @@ public class MainController {
             }
         });
 
+        typeGroup = new ToggleGroup();
         radioVanilla.setToggleGroup(typeGroup);
         radioFabric.setToggleGroup(typeGroup);
+        radioOptifine.setToggleGroup(typeGroup);
+        if (radioForge != null) radioForge.setToggleGroup(typeGroup);
+        if (radioNeoForge != null) radioNeoForge.setToggleGroup(typeGroup);
         
         newInstRam.getItems().addAll("1G", "2G", "4G", "6G", "8G");
         newInstRam.getSelectionModel().select("2G");
@@ -405,6 +452,10 @@ public class MainController {
             }
         });
         
+        if (showLogsCheckBox != null) {
+            showLogsCheckBox.setSelected(prefs.getBoolean("show_logs", false));
+        }
+        
         loadInstances();
         com.lfz.services.FabricDownloader.fetchSupportedVersionsAsync(() -> {
             javafx.application.Platform.runLater(() -> {
@@ -412,7 +463,7 @@ public class MainController {
                 if (current != null) {
                     boolean fabricSupported = com.lfz.services.FabricDownloader.isFabricSupported(current);
                     if (!fabricSupported) {
-                        radioVanilla.setSelected(true);
+                        if (radioFabric.isSelected()) radioVanilla.setSelected(true);
                         radioFabric.setDisable(true);
                         radioFabric.setText("Fabric (No Soportado)");
                     } else {
@@ -424,16 +475,29 @@ public class MainController {
         });
         
         newInstVersion.valueProperty().addListener((obs, oldVal, newVal) -> {
-            if (newVal != null) {
-                boolean fabricSupported = com.lfz.services.FabricDownloader.isFabricSupported(newVal);
-                if (!fabricSupported) {
-                    radioVanilla.setSelected(true);
-                    radioFabric.setDisable(true);
-                    radioFabric.setText("Fabric (No Soportado)");
-                } else {
-                    radioFabric.setDisable(false);
-                    radioFabric.setText("Fabric");
-                }
+            if (newVal == null) return;
+            
+            // Disable Fabric if not supported
+            boolean fabricSupported = com.lfz.services.FabricDownloader.isFabricSupported(newVal);
+            if (!fabricSupported) {
+                if (radioFabric.isSelected()) radioVanilla.setSelected(true);
+                radioFabric.setDisable(true);
+                radioFabric.setText("Fabric (No Soportado)");
+            } else {
+                radioFabric.setDisable(false);
+                radioFabric.setText("Fabric");
+            }
+            
+            // OptiFine: Verificamos en tiempo real con optifine.net
+            boolean optifineSupported = com.lfz.services.OptifineManagerService.isOptifineSupported(newVal);
+
+            if (!optifineSupported) {
+                if (radioOptifine.isSelected()) radioVanilla.setSelected(true);
+                radioOptifine.setDisable(true);
+                radioOptifine.setText("OptiFine (No Soportado)");
+            } else {
+                radioOptifine.setDisable(false);
+                radioOptifine.setText("OptiFine");
             }
         });
         
@@ -707,7 +771,11 @@ public class MainController {
         String name = newInstName.getText();
         String ver = newInstVersion.getValue();
         String ram = newInstRam.getValue();
-        String type = radioFabric.isSelected() ? "FABRIC" : "VANILLA";
+        String type = "VANILLA";
+        if (radioFabric.isSelected()) type = "FABRIC";
+        else if (radioOptifine.isSelected()) type = "OPTIFINE";
+        else if (radioForge != null && radioForge.isSelected()) type = "FORGE";
+        else if (radioNeoForge != null && radioNeoForge.isSelected()) type = "NEOFORGE";
         
         if (name == null || name.trim().isEmpty()) {
             name = "Instancia_" + ver;
@@ -783,12 +851,12 @@ public class MainController {
         
         new Thread(() -> {
             try {
-                ModrinthService.installModAndDependencies(mod.id, inst.getVersion(), inst.getType(), modsDir, msg -> {
-                    Platform.runLater(() -> editStatusLabel.setText(msg));
-                });
+                ModrinthService.installModAndDependencies(mod.id, inst.getVersion(), inst.getType(), modsDir, 
+                    msg -> Platform.runLater(() -> editStatusLabel.setText(msg)),
+                    (id, fileName) -> ModManagerService.markModrinthInstalled(inst.getName(), id, fileName)
+                );
                 Platform.runLater(() -> {
-                    // Registrar como instalado y refrescar la lista
-                    ModManagerService.markModrinthInstalled(inst.getName(), mod.id);
+                    // Refrescar la lista
                     editStatusLabel.setText("Instalado correctamente.");
                     reloadLocalMods();
                     apiModsList.refresh(); // Actualizar celdas para mostrar estado instalado
@@ -863,6 +931,12 @@ public class MainController {
         // Evitar que el usuario pulse jugar múltiples veces durante la descarga
         if (playButtonLabel != null) {
             playButtonLabel.getParent().getParent().setDisable(true);
+            // Si Java no está instalado, mostrar un mensaje inmediato en el botón
+            String reqJava = JavaManagerService.getRequiredJavaVersion(inst.getVersion());
+            if (!JavaManagerService.isJavaInstalled(reqJava)) {
+                playButtonLabel.setText("Descargando Java " + reqJava + "...");
+                playButtonLabel.setStyle("-fx-text-fill: #ffdd55; -fx-font-size: 14px; -fx-font-weight: bold;");
+            }
         }
 
         JavaManagerService.ensureJava(inst.getVersion(), progressMsg -> {
@@ -886,11 +960,31 @@ public class MainController {
                     // Actualizar Discord RPC a "Jugando"
                     com.lfz.services.DiscordRPCService.updatePresencePlaying(inst.getVersion() + " (" + inst.getType() + ")");
                     
-                    MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst, () -> {
-                        Platform.runLater(() -> {
-                            stage.hide();
+                    try {
+                        MinecraftLauncherService.launchMinecraft(gameDir, finalUsername, inst, () -> {
+                            Platform.runLater(() -> {
+                                stage.hide();
+                            });
                         });
-                    });
+                    } catch (Exception launchEx) {
+                        // Si el juego falló al iniciar (ej: error descargando OptiFine, Java no encontrado, etc.)
+                        Platform.runLater(() -> {
+                            // Mostrar error detallado al usuario
+                            String errorMsg = launchEx.getCause() != null ? launchEx.getCause().getMessage() : launchEx.getMessage();
+                            Alert errorAlert = new Alert(Alert.AlertType.ERROR);
+                            errorAlert.setTitle("Error al iniciar el juego");
+                            errorAlert.setHeaderText("No se pudo lanzar " + inst.getName());
+                            errorAlert.setContentText(errorMsg != null ? errorMsg : "Error desconocido. Revisa la consola.");
+                            // Hacer el cuadro de texto expandible para mensajes largos
+                            javafx.scene.control.TextArea area = new javafx.scene.control.TextArea(launchEx.toString());
+                            area.setEditable(false);
+                            area.setWrapText(true);
+                            area.setPrefHeight(200);
+                            errorAlert.getDialogPane().setExpandableContent(area);
+                            styleAlert(errorAlert);
+                            errorAlert.show();
+                        });
+                    }
                     
                     // Volver a mostrar la ventana cuando el juego se cierre
                     Platform.runLater(() -> {
@@ -1008,12 +1102,12 @@ public class MainController {
                     modpackProgressBar.setProgress(1.0);
                 }
             }),
-            () -> Platform.runLater(() -> {
+            (safeName) -> Platform.runLater(() -> {
                 installModpackButton.setDisable(false);
                 modpackProgressBar.setVisible(false);
                 modpackProgressBar.setManaged(false);
                 closeModpackModal();
-                prefs.put("lastInstance", selected.name);
+                prefs.put("lastInstance", safeName);
                 loadInstances(); // Reload instances combo box
             }),
             (e) -> Platform.runLater(() -> {
@@ -1033,6 +1127,112 @@ public class MainController {
         }
     }
 
+    @FXML
+    public void onShowLogsChanged() {
+        if (showLogsCheckBox != null) {
+            prefs.putBoolean("show_logs", showLogsCheckBox.isSelected());
+        }
+    }
+
+    @FXML
+    public void uninstallLauncher() {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle("Desinstalar Launcher");
+        alert.setHeaderText("ADVERTENCIA EXTREMA");
+        alert.setContentText("Esto eliminará por completo todos tus mundos, instancias, mods y configuraciones. ¡No se puede deshacer! ¿Estás totalmente seguro?");
+        if (alert.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) {
+            
+            // Create a progress dialog
+            javafx.stage.Stage progressStage = new javafx.stage.Stage();
+            progressStage.setTitle("Desinstalando...");
+            javafx.scene.control.Label statusLabel = new javafx.scene.control.Label("Preparando para borrar...");
+            javafx.scene.control.ProgressBar progressBar = new javafx.scene.control.ProgressBar(0);
+            progressBar.setPrefWidth(300);
+            javafx.scene.layout.VBox vbox = new javafx.scene.layout.VBox(10, statusLabel, progressBar);
+            vbox.setPadding(new javafx.geometry.Insets(20));
+            vbox.setAlignment(javafx.geometry.Pos.CENTER);
+            progressStage.setScene(new javafx.scene.Scene(vbox));
+            progressStage.initModality(javafx.stage.Modality.APPLICATION_MODAL);
+            progressStage.show();
+
+            new Thread(() -> {
+                try {
+                    // Kill any running Minecraft instances to release file locks
+                    Platform.runLater(() -> statusLabel.setText("Cerrando instancias abiertas..."));
+                    new ProcessBuilder("taskkill", "/F", "/IM", "javaw.exe").start().waitFor();
+                    new ProcessBuilder("taskkill", "/F", "/IM", "java.exe").start().waitFor();
+
+                    File appDataDir = new File(System.getenv("APPDATA"), ".lfzlauncher");
+                    if (appDataDir.exists()) {
+                        // Count total files for progress calculation
+                        Platform.runLater(() -> statusLabel.setText("Calculando archivos..."));
+                        long totalFiles = java.nio.file.Files.walk(appDataDir.toPath()).count();
+                        java.util.concurrent.atomic.AtomicLong deletedCount = new java.util.concurrent.atomic.AtomicLong(0);
+
+                        Platform.runLater(() -> statusLabel.setText("Borrando archivos..."));
+                        
+                        java.nio.file.Files.walkFileTree(appDataDir.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                            @Override
+                            public java.nio.file.FileVisitResult visitFile(java.nio.file.Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
+                                java.nio.file.Files.delete(file);
+                                updateProgress(deletedCount.incrementAndGet(), totalFiles, progressBar);
+                                return java.nio.file.FileVisitResult.CONTINUE;
+                            }
+                            @Override
+                            public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path dir, java.io.IOException exc) throws java.io.IOException {
+                                java.nio.file.Files.delete(dir);
+                                updateProgress(deletedCount.incrementAndGet(), totalFiles, progressBar);
+                                return java.nio.file.FileVisitResult.CONTINUE;
+                            }
+                        });
+                    }
+
+                    Platform.runLater(() -> {
+                        statusLabel.setText("¡Borrado completo! Desinstalando programa...");
+                        progressBar.setProgress(1.0);
+                    });
+
+                    Thread.sleep(1000);
+                    
+                    // Llamar al desinstalador de Windows que creó jpackage para quitar el programa de "Agregar o quitar programas"
+                    // El desinstalador está en Program Files o en la carpeta de instalación del usuario
+                    String uninstallerPath1 = "C:\\Program Files\\LFZ Launcher\\unins000.exe";
+                    String uninstallerPath2 = System.getenv("LOCALAPPDATA") + "\\Programs\\LFZ Launcher\\unins000.exe";
+                    // jpackage genera un script .bat para desinstalar silenciosamente usando wmic o msiexec
+                    // Intentamos primero con el nombre del producto exacto via PowerShell
+                    String psUninstall = "Get-WmiObject -Class Win32_Product | Where-Object { $_.Name -like 'LFZ Launcher*' } | ForEach-Object { $_.Uninstall() }";
+                    new ProcessBuilder("powershell.exe", "-WindowStyle", "Hidden", "-Command", psUninstall).start();
+                    
+                    Thread.sleep(2000);
+                    System.exit(0);
+                    
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    Platform.runLater(() -> {
+                        statusLabel.setText("Error al borrar algunos archivos.");
+                        Alert errorAlert = new Alert(Alert.AlertType.ERROR, "Error: " + e.getMessage());
+                        errorAlert.show();
+                    });
+                }
+            }).start();
+        }
+    }
+
+    private void updateProgress(long current, long total, javafx.scene.control.ProgressBar bar) {
+        Platform.runLater(() -> bar.setProgress((double) current / total));
+    }
+
+    @FXML
+    public void openUpdateLink() {
+        if (updateDownloadUrl != null) {
+            try {
+                java.awt.Desktop.getDesktop().browse(new java.net.URI(updateDownloadUrl));
+            } catch (Exception e) {
+                System.err.println("No se pudo abrir el enlace de actualización: " + e.getMessage());
+            }
+        }
+    }
+
     // ─── Shader Panel ─────────────────────────────────────────────────────────
 
     public void reloadLocalShaders() {
@@ -1041,12 +1241,16 @@ public class MainController {
         localShadersList.getItems().setAll(ShaderManagerService.getInstalledShaders(inst.getName()));
 
         if (irisWarningLabel != null) {
+            boolean isOptifine = "OPTIFINE".equalsIgnoreCase(inst.getType());
             boolean hasIris = ShaderManagerService.isIrisInstalled(inst.getName());
-            if (!hasIris) {
-                irisWarningLabel.setText("⚠ Iris Shaders no detectado. Instálalo desde 'Descargar Mods' para usar shaders.");
+            if (isOptifine) {
+                irisWarningLabel.setText("✔ OptiFine detectado. ¡Listo para usar shaders de forma nativa!");
+                irisWarningLabel.setStyle("-fx-text-fill: #4CAF50; -fx-font-size: 11px;");
+            } else if (!hasIris) {
+                irisWarningLabel.setText("⚠ Iris/Oculus no detectado. Instala el mod desde 'Descargar Mods' para usar shaders.");
                 irisWarningLabel.setStyle("-fx-text-fill: #ffaa33; -fx-font-size: 11px;");
             } else {
-                irisWarningLabel.setText("✔ Iris Shaders detectado. ¡Listo para usar shaders!");
+                irisWarningLabel.setText("✔ Mod de Shaders (Iris/Oculus) detectado. ¡Listo para usar shaders!");
                 irisWarningLabel.setStyle("-fx-text-fill: #4CAF50; -fx-font-size: 11px;");
             }
         }

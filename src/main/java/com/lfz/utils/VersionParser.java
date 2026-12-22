@@ -70,7 +70,11 @@ public class VersionParser {
                         String pkg = parts[0].replace('.', '/');
                         String name = parts[1];
                         String ver = parts[2];
-                        relativePath = pkg + "/" + name + "/" + ver + "/" + name + "-" + ver + ".jar";
+                        if (parts.length >= 4) {
+                            relativePath = pkg + "/" + name + "/" + ver + "/" + name + "-" + ver + "-" + parts[3] + ".jar";
+                        } else {
+                            relativePath = pkg + "/" + name + "/" + ver + "/" + name + "-" + ver + ".jar";
+                        }
                     }
                 }
                 
@@ -98,8 +102,20 @@ public class VersionParser {
                         }
                         if (classifiers.has(nativeKey)) {
                             JsonObject nativeArtifact = classifiers.getAsJsonObject(nativeKey);
+                            String nativePath = null;
                             if (nativeArtifact.has("path")) {
-                                File nativeJar = new File(gameDir, "libraries/" + nativeArtifact.get("path").getAsString());
+                                nativePath = nativeArtifact.get("path").getAsString();
+                            } else if (lib.has("name")) {
+                                String[] parts = lib.get("name").getAsString().split(":");
+                                if (parts.length >= 3) {
+                                    String pkg = parts[0].replace('.', '/');
+                                    String name = parts[1];
+                                    String ver = parts[2];
+                                    nativePath = pkg + "/" + name + "/" + ver + "/" + name + "-" + ver + "-" + nativeKey + ".jar";
+                                }
+                            }
+                            if (nativePath != null) {
+                                File nativeJar = new File(gameDir, "libraries/" + nativePath);
                                 if (nativeJar.exists()) {
                                     libPaths.add(nativeJar.getAbsolutePath());
                                 }
@@ -107,10 +123,14 @@ public class VersionParser {
                         }
                     }
                 }
-
             }
         }
         
+        // NOTA: NO incluir "mavenFiles" en el classpath de runtime.
+        // Los mavenFiles (binarypatcher, installertools, srgutils, etc.) son herramientas
+        // usadas SOLO durante la instalación de Forge (ejecutada por ForgeWrapper).
+        // Incluirlos causa conflictos de módulos Java en el sistema de módulos de Forge 1.20+.
+
         // Siempre hay que añadir el .jar principal del juego al final del classpath
         // Corrección: El path correcto en la instalación oficial es versions/<version>/<version>.jar
         File clientJar = new File(gameDir, "versions/" + version + "/" + version + ".jar");
@@ -140,4 +160,89 @@ public class VersionParser {
         }
         return "net.minecraft.client.main.Main";
     }
-}
+
+    /**
+     * Extrae el tweakClass desde minecraftArguments del JSON de OptiFine.
+     * El instalador de OptiFine escribe: --tweakClass optifine.OptiFineTweaker al final de minecraftArguments.
+     */
+    public static String getTweakClass(File gameDir, String version) {
+        try {
+            File jsonFile = new File(gameDir, "versions/" + version + "/" + version + ".json");
+            if (!jsonFile.exists()) return null;
+            
+            FileReader reader = new FileReader(jsonFile);
+            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+            reader.close();
+            
+            if (root.has("minecraftArguments")) {
+                String args = root.get("minecraftArguments").getAsString();
+                // Buscar --tweakClass <valor>
+                String[] parts = args.split(" ");
+                for (int i = 0; i < parts.length - 1; i++) {
+                    if ("--tweakClass".equals(parts[i])) {
+                        return parts[i + 1];
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error leyendo tweakClass: " + e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Extrae argumentos adicionales del JSON (como los usados por Forge/NeoForge).
+     * Omite los argumentos estándar (username, version, gameDir, etc) que el launcher ya inyecta.
+     */
+    public static List<String> getExtraArgs(File gameDir, String version) {
+        List<String> args = new ArrayList<>();
+        try {
+            File jsonFile = new File(gameDir, "versions/" + version + "/" + version + ".json");
+            if (!jsonFile.exists()) return args;
+            
+            FileReader reader = new FileReader(jsonFile);
+            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+            reader.close();
+            
+            if (root.has("minecraftArguments")) {
+                String argString = root.get("minecraftArguments").getAsString();
+                String[] parts = argString.split(" ");
+                for (int i = 0; i < parts.length; i++) {
+                    String part = parts[i];
+                    // Si es un argumento que nosotros ya añadimos, o un placeholder, lo saltamos.
+                    // Forge custom args usually start with --fml. or --launchTarget
+                    if (part.startsWith("--fml.") || part.equals("--launchTarget")) {
+                        args.add(part);
+                        // Añadimos el valor del argumento
+                        if (i + 1 < parts.length && !parts[i + 1].startsWith("--")) {
+                            args.add(parts[i + 1]);
+                            i++;
+                        }
+                    }
+                }
+            } else if (root.has("arguments")) {
+                JsonObject arguments = root.getAsJsonObject("arguments");
+                if (arguments.has("game")) {
+                    JsonArray gameArgs = arguments.getAsJsonArray("game");
+                    for (int i = 0; i < gameArgs.size(); i++) {
+                        JsonElement el = gameArgs.get(i);
+                        if (el.isJsonPrimitive()) {
+                            String arg = el.getAsString();
+                            if (arg.startsWith("--fml.") || arg.equals("--launchTarget")) {
+                                args.add(arg);
+                                // Verificar si el siguiente es su valor
+                                if (i + 1 < gameArgs.size() && gameArgs.get(i + 1).isJsonPrimitive() && !gameArgs.get(i + 1).getAsString().startsWith("--")) {
+                                    args.add(gameArgs.get(i + 1).getAsString());
+                                    i++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Error obteniendo extra args: " + e.getMessage());
+        }
+        return args;
+    }
+}

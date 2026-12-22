@@ -63,6 +63,17 @@ public class JavaManagerService {
      */
     public static String getRequiredJavaVersion(String mcVersion) {
         try {
+            // Detectar formato nuevo tipo 26.x (las nuevas versiones de Mojang post-1.x)
+            java.util.regex.Pattern newFormat = java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)");
+            java.util.regex.Matcher newM = newFormat.matcher(mcVersion);
+            if (newM.find()) {
+                int major = Integer.parseInt(newM.group(1));
+                if (major > 1) {
+                    // 26.x, 27.x etc. => Java 25 (requerido por Fabric y nuevo estándar)
+                    return "25";
+                }
+            }
+
             java.util.regex.Pattern p = java.util.regex.Pattern.compile("1\\.(\\d+)(?:\\.(\\d+))?");
             java.util.regex.Matcher m = p.matcher(mcVersion);
             if (m.find()) {
@@ -74,10 +85,10 @@ public class JavaManagerService {
                 if (minor == 18 || minor == 19) return "17";
                 if (minor == 20 && patch < 5) return "17";
                 if (minor == 21) return "21"; // Java 21 para 1.20.5+ y 1.21.x
-                return "25"; // Java 25 para 1.22+
+                return "25"; // Java 25 para 1.22+ y otras que tengan 1.x con x >= 22
             }
-            // Si no tiene formato 1.x (ej: snapshots 26.2, modpacks), asumimos la última versión.
-            return "25"; 
+            // Fallback seguro a Java 25
+            return "25";
         } catch (Exception e) {
             return "25"; // Fallback seguro
         }
@@ -121,15 +132,16 @@ public class JavaManagerService {
                     responseCode = conn.getResponseCode();
                 }
 
-                if (responseCode != 200 && responseCode != 302 && responseCode != 303) {
+                if (responseCode != 200 && responseCode != 301 && responseCode != 302 && responseCode != 303 && responseCode != 307) {
                     throw new RuntimeException("Error al contactar Adoptium API: HTTP " + responseCode);
                 }
 
                 // Follow redirects manually if needed
-                if (responseCode == 302 || responseCode == 303) {
+                if (responseCode == 301 || responseCode == 302 || responseCode == 303 || responseCode == 307) {
                     String redirectUrl = conn.getHeaderField("Location");
                     url = new URL(redirectUrl);
                     conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(true);
                 }
 
                 long fileSize = conn.getContentLengthLong();

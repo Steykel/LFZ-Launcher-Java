@@ -34,8 +34,8 @@ public class ModrinthService {
 
     public static List<ModResult> searchMods(String query, String version, String loader) throws Exception {
         String safeLoader = loader.toLowerCase();
-        if (safeLoader.equals("vanilla")) {
-            safeLoader = "forge"; // Default to forge if vanilla is selected and they search mods
+        if (safeLoader.equals("vanilla") || safeLoader.equals("optifine")) {
+            safeLoader = "forge"; // Default to forge if vanilla or optifine is selected and they search mods
         }
 
         // Modrinth Facets format: [["versions:1.20.1"],["categories:fabric"]]
@@ -70,12 +70,12 @@ public class ModrinthService {
     }
 
     public static void installModAndDependencies(String modId, String version, String loader, Path modsDir,
-            Consumer<String> onProgress) throws Exception {
+            Consumer<String> onProgress, java.util.function.BiConsumer<String, String> onInstalled) throws Exception {
         
         onProgress.accept("Obteniendo info del mod " + modId);
 
         String safeLoader = loader.toLowerCase();
-        if (safeLoader.equals("vanilla")) {
+        if (safeLoader.equals("vanilla") || safeLoader.equals("optifine")) {
             safeLoader = "forge";
         }
 
@@ -142,6 +142,10 @@ public class ModrinthService {
         if (!Files.exists(targetPath)) {
             downloadFile(downloadUrl, targetPath);
         }
+        
+        if (onInstalled != null) {
+            onInstalled.accept(modId, fileName);
+        }
 
         // Dependencias
         JsonArray dependencies = targetVersion.getAsJsonArray("dependencies");
@@ -151,7 +155,7 @@ public class ModrinthService {
                 if (dep.has("project_id") && !dep.get("project_id").isJsonNull()) {
                     String depProjectId = dep.get("project_id").getAsString();
                     onProgress.accept("Resolviendo dependencia " + depProjectId);
-                    installModAndDependencies(depProjectId, version, loader, modsDir, onProgress);
+                    installModAndDependencies(depProjectId, version, loader, modsDir, onProgress, onInstalled);
                 }
             }
         }

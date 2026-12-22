@@ -79,25 +79,53 @@ public class ModManagerService {
      * @param modName Nombre del mod (ej. "Sodium"). Puede ser null para omitir la búsqueda por archivo.
      */
     public static boolean isModrinthModInstalled(String instanceName, String modId, String modName) {
-        // Método 1: archivo de seguimiento
+        // Método 1: archivo de seguimiento (ahora verifica que el archivo físico realmente exista)
         File tracking = getTrackingFile(instanceName);
         if (tracking.exists()) {
             try {
+                List<String> validLines = new ArrayList<>();
+                boolean fileChanged = false;
+                boolean found = false;
+
                 for (String line : java.nio.file.Files.readAllLines(tracking.toPath())) {
-                    if (line.trim().equals(modId)) return true;
+                    String[] parts = line.split(":", 2);
+                    String id = parts[0];
+                    String fileName = parts.length > 1 ? parts[1] : null;
+
+                    if (fileName != null) {
+                        File modFile = new File(getModsDirectory(instanceName), fileName);
+                        if (modFile.exists()) {
+                            validLines.add(line);
+                            if (id.trim().equals(modId)) found = true;
+                        } else {
+                            // El archivo fue borrado por el usuario, lo removemos del seguimiento
+                            fileChanged = true;
+                        }
+                    } else {
+                        // Legacy tracking (sin nombre de archivo). 
+                        // Causa el bug de quedarse atascado para siempre si el usuario borra el mod.
+                        // Solución: lo eliminamos del registro. Si el mod sigue ahí, la búsqueda por nombre 
+                        // (Método 2) tal vez lo detecte. Si no lo detecta, el usuario podrá volver a bajarlo
+                        // y se registrará con el formato nuevo correcto.
+                        fileChanged = true;
+                    }
                 }
+
+                if (fileChanged) {
+                    java.nio.file.Files.write(tracking.toPath(), validLines);
+                }
+
+                if (found) return true;
             } catch (Exception e) { /* ignorar */ }
         }
 
-        // Método 2: buscar por nombre de archivo (fallback para mods preexistentes)
+        // Método 2: buscar por nombre de archivo (fallback para mods instalados manualmente o legacy)
         if (modName != null && !modName.isEmpty()) {
-            // Normalizar: "Sodium Extra" -> "sodiumextra"
             String norm = modName.toLowerCase().replaceAll("[^a-z0-9]", "");
             File[] files = getModsDirectory(instanceName).listFiles();
             if (files != null) {
                 for (File f : files) {
                     String fn = f.getName().toLowerCase().replaceAll("[^a-z0-9]", "");
-                    // Comprobar si el archivo empieza con el nombre normalizado del mod
                     if (fn.startsWith(norm)) return true;
                 }
             }
@@ -105,7 +133,7 @@ public class ModManagerService {
         return false;
     }
 
-    /** Sobrecar ga sin modName (solo revisa el archivo de seguimiento). */
+    /** Sobrecarga sin modName (solo revisa el archivo de seguimiento). */
     public static boolean isModrinthModInstalled(String instanceName, String modId) {
         return isModrinthModInstalled(instanceName, modId, null);
     }
@@ -113,13 +141,18 @@ public class ModManagerService {
     /**
      * Registra un project_id de Modrinth como instalado en la instancia.
      */
-    public static void markModrinthInstalled(String instanceName, String modId) {
-        if (isModrinthModInstalled(instanceName, modId)) return;
+    public static void markModrinthInstalled(String instanceName, String modId, String fileName) {
         File tracking = getTrackingFile(instanceName);
         try {
+            // Check if already in file to avoid duplicates
+            if (tracking.exists()) {
+                for (String line : java.nio.file.Files.readAllLines(tracking.toPath())) {
+                    if (line.startsWith(modId + ":")) return;
+                }
+            }
             java.nio.file.Files.write(
                 tracking.toPath(),
-                (modId + System.lineSeparator()).getBytes(),
+                (modId + ":" + fileName + System.lineSeparator()).getBytes(),
                 java.nio.file.StandardOpenOption.CREATE,
                 java.nio.file.StandardOpenOption.APPEND
             );

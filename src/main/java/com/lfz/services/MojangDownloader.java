@@ -56,103 +56,132 @@ public class MojangDownloader {
         JsonObject versionData = null;
 
         if (!jarFile.exists() || !jsonFile.exists()) {
-            System.out.println("Buscando la versión " + version + " en los servidores oficiales de Mojang...");
-            
-            // 1. Obtener la lista maestra de todas las versiones de Minecraft
-            HttpURLConnection connection = (HttpURLConnection) new URL(MANIFEST_URL).openConnection();
-            InputStreamReader reader = new InputStreamReader(connection.getInputStream());
-            JsonObject manifest = JsonParser.parseReader(reader).getAsJsonObject();
-            JsonArray versions = manifest.getAsJsonArray("versions");
+            System.out.println("Construyendo instancia " + version + " usando Meta API (PrismLauncher)...");
 
-            String versionJsonUrl = null;
-            for (JsonElement vElement : versions) {
-                JsonObject vObj = vElement.getAsJsonObject();
-                if (vObj.get("id").getAsString().equals(version)) {
-                    versionJsonUrl = vObj.get("url").getAsString();
-                    break;
+            String metaUrl = "https://meta.prismlauncher.org/v1/net.minecraft/" + version + ".json";
+            HttpURLConnection conn = (HttpURLConnection) new URL(metaUrl).openConnection();
+            if (conn.getResponseCode() != 200) {
+                throw new Exception("¡La version solicitada no existe en el Meta Servidor!");
+            }
+            InputStreamReader reader = new InputStreamReader(conn.getInputStream());
+            versionData = JsonParser.parseReader(reader).getAsJsonObject();
+            reader.close();
+
+            if (versionData.has("requires")) {
+                JsonArray requires = versionData.getAsJsonArray("requires");
+                JsonArray mergedLibraries = versionData.getAsJsonArray("libraries");
+                if (mergedLibraries == null) {
+                    mergedLibraries = new JsonArray();
+                    versionData.add("libraries", mergedLibraries);
+                }
+
+                for (JsonElement reqElem : requires) {
+                    JsonObject req = reqElem.getAsJsonObject();
+                    if (req.has("uid") && req.has("suggests")) {
+                        String uid = req.get("uid").getAsString();
+                        String suggests = req.get("suggests").getAsString();
+                        
+                        String reqUrl = "https://meta.prismlauncher.org/v1/" + uid + "/" + suggests + ".json";
+                        try {
+                            HttpURLConnection reqConn = (HttpURLConnection) new URL(reqUrl).openConnection();
+                            if (reqConn.getResponseCode() == 200) {
+                                InputStreamReader reqReader = new InputStreamReader(reqConn.getInputStream());
+                                JsonObject reqData = JsonParser.parseReader(reqReader).getAsJsonObject();
+                                reqReader.close();
+
+                                if (reqData.has("libraries")) {
+                                    JsonArray reqLibs = reqData.getAsJsonArray("libraries");
+                                    for (JsonElement lib : reqLibs) {
+                                        mergedLibraries.add(lib);
+                                    }
+                                }
+                            }
+                        } catch (Exception e) {
+                            System.err.println("Advertencia: No se pudo cargar la dependencia " + uid + " version " + suggests);
+                        }
+                    }
                 }
             }
 
-            if (versionJsonUrl == null) {
-                throw new Exception("¡La versión solicitada no existe en los servidores de Mojang!");
+            if (versionData.has("mainJar")) {
+                JsonObject mainJar = versionData.getAsJsonObject("mainJar");
+                if (mainJar.has("downloads") && mainJar.getAsJsonObject("downloads").has("artifact")) {
+                    JsonObject artifact = mainJar.getAsJsonObject("downloads").getAsJsonObject("artifact");
+                    String clientJarUrl = artifact.get("url").getAsString();
+                    
+                    JsonObject downloadsObj = new JsonObject();
+                    JsonObject clientObj = new JsonObject();
+                    clientObj.addProperty("url", clientJarUrl);
+                    downloadsObj.add("client", clientObj);
+                    versionData.add("downloads", downloadsObj);
+
+                    System.out.println("Descargando el juego pesa unos 25MB (" + version + ".jar)... ¡Paciencia!");
+                    try (InputStream in = new URL(clientJarUrl).openStream()) {
+                        Files.copy(in, jarFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+            } else {
+                throw new Exception("No se encontro mainJar en el JSON del Meta API");
             }
 
-            // 2. Descargar el archivo .json estructural de la versión
-            System.out.println("Descargando datos estructurales (" + version + ".json)...");
-            try (InputStream in = new URL(versionJsonUrl).openStream()) {
-                Files.copy(in, jsonFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-
-            // 3. Leer el .json recién bajado para encontrar el link del .jar oficial
-            FileReader jsonReader = new FileReader(jsonFile);
-            versionData = JsonParser.parseReader(jsonReader).getAsJsonObject();
-            jsonReader.close();
-
-            String clientJarUrl = versionData.getAsJsonObject("downloads")
-                    .getAsJsonObject("client")
-                    .get("url").getAsString();
-
-            // 4. Descargar el archivo .jar de Minecraft
-            System.out.println("Descargando el juego pesa unos 25MB (" + version + ".jar)... ¡Paciencia!");
-            try (InputStream in = new URL(clientJarUrl).openStream()) {
-                Files.copy(in, jarFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-            
+            Files.write(jsonFile.toPath(), new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(versionData).getBytes());
             System.out.println("¡Juego principal descargado!");
         } else {
-            System.out.println("Archivos base de " + version + " están listos. Verificando librerías...");
+            System.out.println("Archivos base de " + version + " estan listos. Verificando librerias...");
             FileReader jsonReader = new FileReader(jsonFile);
             versionData = JsonParser.parseReader(jsonReader).getAsJsonObject();
             jsonReader.close();
         }
 
-        // 5. ¡NUEVO!: Descargar librerías faltantes requeridas para que no de error
-        System.out.println("Verificando librerías secundarias (joptsimple, lwjgl, etc)...");
+        System.out.println("Verificando librerias secundarias...");
         if (versionData.has("libraries")) {
             JsonArray libraries = versionData.getAsJsonArray("libraries");
             for (JsonElement libElement : libraries) {
                 JsonObject lib = libElement.getAsJsonObject();
                 if (lib.has("downloads")) {
                     JsonObject downloads = lib.getAsJsonObject("downloads");
-
-                    // --- Artifact principal ---
                     if (downloads.has("artifact")) {
-                        JsonObject artifact = downloads.getAsJsonObject("artifact");
-                        downloadLibEntry(gameDir, artifact);
+                        downloadLibEntry(gameDir, downloads.getAsJsonObject("artifact"), lib, null);
                     }
-
-                    // --- Nativos de LWJGL 3 (classifiers) ---
-                    // Minecraft 1.19+ los necesita en el classpath para cargar .dll/.so
                     if (downloads.has("classifiers")) {
                         JsonObject classifiers = downloads.getAsJsonObject("classifiers");
-                        String osName = System.getProperty("os.name", "").toLowerCase();
-                        String nativeKey;
-                        if (osName.contains("win"))       nativeKey = "natives-windows";
-                        else if (osName.contains("mac"))  nativeKey = "natives-osx";
-                        else                              nativeKey = "natives-linux";
-
-                        if (classifiers.has(nativeKey)) {
-                            downloadLibEntry(gameDir, classifiers.getAsJsonObject(nativeKey));
+                        for (Map.Entry<String, JsonElement> entry : classifiers.entrySet()) {
+                            downloadLibEntry(gameDir, entry.getValue().getAsJsonObject(), lib, entry.getKey());
                         }
                     }
                 }
             }
         }
 
-        // 6. ¡NUEVO!: Descargar los assets (idiomas, sonidos, texturas)
         System.out.println("Verificando assets (idiomas, sonidos, texturas)...");
         downloadAssets(gameDir, versionData);
 
-        System.out.println("¡Todo el ecosistema base descargado con éxito desde Mojang!");
+        System.out.println("¡Todo el ecosistema base descargado con exito usando Meta API!");
     }
 
-    /**
-     * Descarga una entrada de librería (artifact o classifier) si aún no existe en disco.
-     */
-    private static void downloadLibEntry(File gameDir, JsonObject entry) {
+    public static void downloadLibEntry(File gameDir, JsonObject entry, JsonObject libMetadata, String classifierKey) {
         if (entry == null || !entry.has("url")) return;
         String libUrl = entry.get("url").getAsString();
-        String relativePath = entry.has("path") ? entry.get("path").getAsString() : null;
+        String relativePath = null;
+        
+        if (entry.has("path")) {
+            relativePath = entry.get("path").getAsString();
+        } else if (libMetadata != null && libMetadata.has("name")) {
+            String[] parts = libMetadata.get("name").getAsString().split(":");
+            if (parts.length >= 3) {
+                String pkg = parts[0].replace('.', '/');
+                String name = parts[1];
+                String ver = parts[2];
+                if (classifierKey != null && !classifierKey.isEmpty()) {
+                    relativePath = pkg + "/" + name + "/" + ver + "/" + name + "-" + ver + "-" + classifierKey + ".jar";
+                } else if (parts.length >= 4) {
+                    relativePath = pkg + "/" + name + "/" + ver + "/" + name + "-" + ver + "-" + parts[3] + ".jar";
+                } else {
+                    relativePath = pkg + "/" + name + "/" + ver + "/" + name + "-" + ver + ".jar";
+                }
+            }
+        }
+        
         if (relativePath == null) return;
 
         File targetFile = new File(gameDir, "libraries/" + relativePath);
@@ -167,15 +196,13 @@ public class MojangDownloader {
         }
     }
 
-    /**
-     * Descarga los miles de archivos pequeños (assets) requeridos para traducciones, sonidos y menús.
-     */
     private static void downloadAssets(File gameDir, JsonObject versionData) {
         if (!versionData.has("assetIndex")) return;
         
         try {
             JsonObject assetIndexNode = versionData.getAsJsonObject("assetIndex");
             String id = assetIndexNode.get("id").getAsString();
+            if (!assetIndexNode.has("url")) return;
             String url = assetIndexNode.get("url").getAsString();
 
             File indexesDir = new File(gameDir, "assets/indexes");
@@ -183,7 +210,6 @@ public class MojangDownloader {
             
             File indexFile = new File(indexesDir, id + ".json");
             
-            // Descargar el indice de assets
             if (!indexFile.exists()) {
                 System.out.println("Descargando indice de assets: " + id + ".json");
                 try (InputStream in = new URL(url).openStream()) {
@@ -201,7 +227,7 @@ public class MojangDownloader {
             File objectsDir = new File(gameDir, "assets/objects");
             if (!objectsDir.exists()) objectsDir.mkdirs();
 
-            System.out.println("Analizando " + objects.size() + " archivos de assets. Esto descargará rápido en múltiples hilos...");
+            System.out.println("Analizando " + objects.size() + " archivos de assets...");
             ExecutorService executor = Executors.newFixedThreadPool(16);
 
             for (Map.Entry<String, JsonElement> entry : objects.entrySet()) {
@@ -229,9 +255,7 @@ public class MojangDownloader {
             }
 
             executor.shutdown();
-            // Esperar un máximo de 10 minutos para que descarguen todos los assets
             executor.awaitTermination(10, TimeUnit.MINUTES);
-            System.out.println("¡Assets descargados exitosamente!");
 
         } catch (Exception e) {
             System.err.println("Error descargando assets: " + e.getMessage());

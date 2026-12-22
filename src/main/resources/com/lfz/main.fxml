@@ -89,12 +89,14 @@
         <!-- Main Content Area (Right) -->
         <StackPane styleClass="main-area" HBox.hgrow="ALWAYS">
             
-            <!-- Version Label Top Right -->
-            <Label text="v1.3.6" style="-fx-text-fill: rgba(255,255,255,0.4); -fx-font-weight: bold; -fx-font-size: 14px;" StackPane.alignment="TOP_RIGHT">
+            <!-- Version & Update Area Top Right -->
+            <HBox alignment="CENTER_RIGHT" spacing="10" StackPane.alignment="TOP_RIGHT" pickOnBounds="false" maxWidth="300" maxHeight="40">
                 <StackPane.margin>
-                    <Insets top="20" right="30" />
+                    <Insets top="20" right="20" />
                 </StackPane.margin>
-            </Label>
+                <Button fx:id="updateButton" text="¡Actualización Disponible!" visible="false" managed="false" onAction="#openUpdateLink" style="-fx-background-color: #E63946; -fx-text-fill: white; -fx-font-weight: bold; -fx-cursor: hand; -fx-background-radius: 5;" />
+                <Label fx:id="currentVersionLabel" text="vX.X.X" style="-fx-text-fill: rgba(255,255,255,0.4); -fx-font-weight: bold; -fx-font-size: 14px;" />
+            </HBox>
             
             <!-- Top Left Title -->
             <VBox StackPane.alignment="TOP_LEFT" style="-fx-padding: 50 0 0 60;" spacing="0">
@@ -141,10 +143,13 @@
 
         <VBox spacing="5" alignment="CENTER_LEFT">
             <Label text="Tipo de cargador:" styleClass="input-label" />
-            <HBox spacing="20" alignment="CENTER_LEFT">
+            <FlowPane hgap="15" vgap="10" alignment="CENTER_LEFT">
                 <RadioButton fx:id="radioVanilla" text="Vanilla" selected="true" styleClass="radio-button" />
                 <RadioButton fx:id="radioFabric" text="Fabric" styleClass="radio-button"/>
-            </HBox>
+                <RadioButton fx:id="radioOptifine" text="OptiFine" styleClass="radio-button"/>
+                <RadioButton fx:id="radioForge" text="Forge" styleClass="radio-button"/>
+                <RadioButton fx:id="radioNeoForge" text="NeoForge" styleClass="radio-button"/>
+            </FlowPane>
         </VBox>
 
         <VBox spacing="5" alignment="CENTER_LEFT">
@@ -166,12 +171,12 @@
     </VBox>
 
     <!-- Edit Instance Modal View -->
-    <VBox alignment="CENTER" spacing="15" maxWidth="460" fx:id="editView" visible="false" managed="false" styleClass="modal-glass" StackPane.alignment="CENTER">
+    <VBox alignment="CENTER" spacing="15" maxWidth="520" fx:id="editView" visible="false" managed="false" styleClass="modal-glass" StackPane.alignment="CENTER">
         <Label text="EDITAR INSTANCIA" styleClass="modal-title" />
         <Label fx:id="editInstNameLabel" styleClass="input-label" style="-fx-font-size: 15px; -fx-text-fill: #c0c0e0;" />
 
-        <TabPane prefWidth="410" minHeight="300" prefHeight="300" style="-fx-background-color: transparent;" tabClosingPolicy="UNAVAILABLE">
-            <Tab text="Ajustes (RAM)">
+        <TabPane prefWidth="500" minHeight="300" prefHeight="300" style="-fx-background-color: transparent;" tabClosingPolicy="UNAVAILABLE">
+            <Tab text="Ajustes">
                 <VBox spacing="15" alignment="CENTER" style="-fx-padding: 20;">
                     <VBox spacing="5" alignment="CENTER_LEFT">
                         <Label text="Memoria RAM:" styleClass="input-label" />
@@ -181,7 +186,7 @@
                 </VBox>
             </Tab>
             
-            <Tab text="Mods Locales">
+            <Tab text="Mods">
                 <VBox spacing="10" style="-fx-padding: 10;">
                     <HBox alignment="CENTER_LEFT" spacing="10">
                         <Button text="Recargar" onAction="#reloadLocalMods" styleClass="secondary-button" />
@@ -191,7 +196,7 @@
                 </VBox>
             </Tab>
             
-            <Tab text="Descargar Mods">
+            <Tab text="Bajar Mods">
                 <VBox spacing="10" style="-fx-padding: 10;">
                     <HBox spacing="10">
                         <TextField fx:id="searchModField" promptText="Buscar mod..." HBox.hgrow="ALWAYS" styleClass="text-input"/>
@@ -214,7 +219,7 @@
                 </VBox>
             </Tab>
 
-            <Tab text="Buscar Shaders">
+            <Tab text="Bajar Shaders">
                 <VBox spacing="10" style="-fx-padding: 10;">
                     <HBox spacing="10">
                         <TextField fx:id="searchShaderField" promptText="Buscar shader..." HBox.hgrow="ALWAYS" styleClass="text-input"/>
@@ -240,7 +245,7 @@
         <Label text="CONFIGURACIÓN DEL LAUNCHER" styleClass="modal-title" style="-fx-padding: 0 0 5 0;"/>
 
         <!-- GPU Section -->
-        <VBox spacing="0" style="-fx-padding: 20 25 20 25;" maxWidth="370">
+        <VBox spacing="0" style="-fx-padding: 20 25 10 25;" maxWidth="370">
             <Label text="RENDIMIENTO" style="-fx-text-fill: #E63946; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 0 0 12 0;" />
 
             <HBox alignment="CENTER_LEFT" spacing="15" styleClass="settings-row">
@@ -252,10 +257,24 @@
             </HBox>
         </VBox>
 
+        <!-- Launcher Section -->
+        <VBox spacing="0" style="-fx-padding: 10 25 20 25;" maxWidth="370">
+            <Label text="SISTEMA" style="-fx-text-fill: #E63946; -fx-font-size: 11px; -fx-font-weight: bold; -fx-padding: 0 0 12 0;" />
+
+            <HBox alignment="CENTER_LEFT" spacing="15" styleClass="settings-row">
+                <VBox HBox.hgrow="ALWAYS" spacing="3">
+                    <Label text="Mostrar consola de ejecución (Logs)" style="-fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 13px;" />
+                    <Label text="Abre una ventana para ver errores del juego" style="-fx-text-fill: #808090; -fx-font-size: 11px;" />
+                </VBox>
+                <CheckBox fx:id="showLogsCheckBox" styleClass="settings-checkbox" onAction="#onShowLogsChanged" />
+            </HBox>
+        </VBox>
+
         <Region prefHeight="10" />
-        <HBox spacing="15" alignment="CENTER" style="-fx-padding: 0 0 25 0;">
+        <VBox spacing="10" alignment="CENTER" style="-fx-padding: 0 0 25 0;">
+            <Button text="Desinstalar Launcher por completo" onAction="#uninstallLauncher" styleClass="danger-button" prefWidth="280"/>
             <Button text="Cerrar" onAction="#closeSettings" styleClass="secondary-button" prefWidth="145"/>
-        </HBox>
+        </VBox>
     </VBox>
 
     <!-- Modpack Modal -->
