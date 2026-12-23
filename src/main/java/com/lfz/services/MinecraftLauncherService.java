@@ -4,15 +4,20 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import com.lfz.utils.FileManager;
 import com.lfz.utils.VersionParser;
 import com.lfz.models.Instance;
 
@@ -26,7 +31,6 @@ public class MinecraftLauncherService {
             // Siempre necesitamos la base vanilla de Mojang
             MojangDownloader.downloadGame(gameDir, version);
             
-            // Si es Fabric, bajamos el profile.json
             String finalVersionId = version; // Usado para carpetas 'versions/X'
             if ("FABRIC".equals(instance.getType())) {
                 finalVersionId = "fabric-" + version;
@@ -36,15 +40,14 @@ public class MinecraftLauncherService {
                 if (!fjson.exists()) {
                     System.out.println("Bajando profile de Fabric...");
                     String url = FabricDownloader.getFabricProfileUrl(version);
-                    try (InputStream in = new URL(url).openStream()) {
-                        Files.copy(in, fjson.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    try {
+                        MojangDownloader.downloadFileVerified(url, fjson, null);
                     } catch (Exception e) {
-                        throw new RuntimeException("No se encontro un perfil de Fabric para la version " + version + ". Verifica que la version escrita exista y este soportada por Fabric.");
+                        throw new RuntimeException("No se encontro un perfil de Fabric para la version " + version + ". Verifica que la version escrita exista y este soportada por Fabric.", e);
                     }
                 }
 
                 // Fabric necesita que el JAR vanilla exista como 'fabric-VERSION.jar' en su carpeta.
-                // De lo contrario el classpath apunta a un archivo inexistente y crashea.
                 File vanillaJar = new File(gameDir, "versions/" + version + "/" + version + ".jar");
                 File fabricJar  = new File(reqDir, finalVersionId + ".jar");
                 if (vanillaJar.exists() && !fabricJar.exists()) {
@@ -52,7 +55,6 @@ public class MinecraftLauncherService {
                     Files.copy(vanillaJar.toPath(), fabricJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 }
                 
-                // Tambien descargar las libs de fabric
                 FabricLibDownloader.download(gameDir, finalVersionId);
             } else if ("OPTIFINE".equals(instance.getType())) {
                 finalVersionId = "optifine-" + version;
@@ -65,15 +67,17 @@ public class MinecraftLauncherService {
                 ForgeManagerService.downloadForge(gameDir, version, true);
             }
 
-            File instanceDir = new File(gameDir, "instances/" + instance.getName().replaceAll("[^a-zA-Z0-9_-]", "_"));
+            File instanceDir = FileManager.getInstanceDirectory(instance.getName());
             if (!instanceDir.exists()) instanceDir.mkdirs();
 
             List<String> command = new ArrayList<>();
             String reqJava = JavaManagerService.getRequiredJavaVersion(version);
             File javaExe = JavaManagerService.getLocalJavaExecutable(reqJava);
             command.add(javaExe != null ? javaExe.getAbsolutePath() : "java");
-            command.add("-Xmx" + instance.getRam());
-            command.add("-Xms" + instance.getRam()); // Recomendado para evitar tirones al asignar memoria
+            String ram = instance.getRam() != null && !instance.getRam().isBlank() ? instance.getRam() : "2G";
+            int ramGb = parseRamGb(ram);
+            command.add("-Xmx" + ram);
+            command.add("-Xms512M");
             
             // Argumentos de optimización de Java (JVM) recomendados por la comunidad
             command.add("-XX:+UnlockExperimentalVMOptions");
@@ -81,7 +85,9 @@ public class MinecraftLauncherService {
             command.add("-XX:G1NewSizePercent=20");
             command.add("-XX:G1ReservePercent=20");
             command.add("-XX:MaxGCPauseMillis=50");
-            command.add("-XX:G1HeapRegionSize=32M");
+            if (ramGb >= 4) {
+                command.add("-XX:G1HeapRegionSize=32M");
+            }
             
             // Fix de PolyMC/Mojang para drivers antiguos de Intel en Windows
             command.add("-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump");
@@ -90,13 +96,11 @@ public class MinecraftLauncherService {
             command.add("-Dorg.lwjgl.util.NoChecks=true");
 
             // LWJGL 3 (Minecraft 1.19+) usa acceso nativo restringido en Java 17+.
-            // Sin este flag, Java 25 bloquea la carga de .dll/.so y crashea con NoClassDefFoundError.
             if (!"8".equals(reqJava)) {
                 command.add("--enable-native-access=ALL-UNNAMED");
             }
 
-            // ForgeWrapper necesita saber la ruta del instalador de Forge, el universal y el JAR de Minecraft.
-            // Estas propiedades JVM son leídas por io.github.zekerzhayard.forgewrapper.installer.Main
+            // ForgeWrapper necesita saber la ruta del instalador de Forge/NeoForge y el JAR de Minecraft.
             if ("FORGE".equals(instance.getType()) || "NEOFORGE".equals(instance.getType())) {
                 boolean isNeo = "NEOFORGE".equals(instance.getType());
                 java.util.Map<String, String> forgeProps = ForgeManagerService.getForgeJvmProperties(gameDir, version, isNeo);
@@ -107,27 +111,38 @@ public class MinecraftLauncherService {
             }
 
             // Nativos: tanto java.library.path como org.lwjgl.librarypath son necesarios
-            // porque LWJGL 3 consulta su propia propiedad primero.
             File nativesDir = new File(gameDir, "versions/" + version + "/natives");
             if (!nativesDir.exists()) nativesDir.mkdirs();
             command.add("-Djava.library.path=" + nativesDir.getAbsolutePath());
             command.add("-Dorg.lwjgl.librarypath=" + nativesDir.getAbsolutePath());
+
+            boolean usingLocalSkinAgent = false;
+            String effectiveUsername = (username != null && !username.isEmpty()) ? username : "PlayerLFZ";
+            if (com.lfz.MainController.currentSession == null && AuthlibInjectorService.hasCustomLocalSkin()) {
+                try {
+                    File agentJar = AuthlibInjectorService.ensureInstalled();
+                    String yggdrasilUrl = LocalSkinServer.ensureStarted(
+                        effectiveUsername,
+                        AuthlibInjectorService.getSavedSkinFile(),
+                        AuthlibInjectorService.isSlimModel()
+                    );
+                    command.add("-Dauthlibinjector.side=client");
+                    command.add("-javaagent:" + agentJar.getAbsolutePath() + "=" + yggdrasilUrl);
+                    usingLocalSkinAgent = true;
+                    System.out.println("[SkinOffline] authlib-injector activo -> " + yggdrasilUrl);
+                } catch (Exception skinEx) {
+                    System.err.println("[SkinOffline] No se pudo iniciar authlib-injector (se inicia offline estandar): " + skinEx.getMessage());
+                }
+            }
             
             command.add("-cp");
             
-            // Construir classpath. Si es Fabric, eliminamos duplicados como diferentes versiones de ASM.
-            // IMPORTANTE: Los JARs nativos de LWJGL (ej: lwjgl-glfw-3.4.1-natives-windows.jar)
-            // NO deben deduplicarse contra su JAR principal (lwjgl-glfw-3.4.1.jar) porque
-            // ambos son necesarios y viven en la misma carpeta de versión.
             java.util.Map<String, String> unicas = new java.util.LinkedHashMap<>();
             java.util.function.Consumer<String> addUniqueLib = (pathStr) -> {
                 File f = new File(pathStr);
                 String absolutePath = f.getAbsolutePath();
                 String fileName = f.getName().toLowerCase();
 
-                // Los JARs nativos (classifier) siempre obtienen su propia clave.
-                // Los JARs regulares se deduplicarán por directorio de artefacto para
-                // evitar conflictos de versión entre Vanilla y Fabric.
                 boolean esNativo = fileName.contains("-natives-");
                 if (!esNativo && absolutePath.contains(File.separator + "libraries" + File.separator)) {
                     File versionDir = f.getParentFile();
@@ -137,22 +152,17 @@ public class MinecraftLauncherService {
                         return;
                     }
                 }
-                // Nativos y JARs fuera de libraries → clave única = ruta completa
                 unicas.put(absolutePath, absolutePath);
             };
 
-
             List<String> libVanilla = VersionParser.getLibraries(gameDir, version);
-            for(String vLib : libVanilla) addUniqueLib.accept(vLib);
+            for (String vLib : libVanilla) addUniqueLib.accept(vLib);
             
             if ("FABRIC".equals(instance.getType()) || "OPTIFINE".equals(instance.getType()) || "FORGE".equals(instance.getType()) || "NEOFORGE".equals(instance.getType())) {
                 List<String> extraLibs = VersionParser.getLibraries(gameDir, finalVersionId);
                 String moddedClientJar = new File(gameDir, "versions/" + finalVersionId + "/" + finalVersionId + ".jar").getAbsolutePath();
-                for(String eLib : extraLibs) {
+                for (String eLib : extraLibs) {
                     if (eLib.equals(moddedClientJar) && ("FORGE".equals(instance.getType()) || "NEOFORGE".equals(instance.getType()))) {
-                        // Skip the dummy client jar for Forge/NeoForge. Adding it causes 
-                        // Java's automatic module system to derive a module name (e.g. 'neoforge') 
-                        // from the jar's filename, conflicting with the real module!
                         continue;
                     }
                     addUniqueLib.accept(eLib);
@@ -163,7 +173,7 @@ public class MinecraftLauncherService {
             command.add(classPathUnido);
 
             // IMPORTANTE para LWJGL 2 (Legacy 1.8.9 y menores): Extraer las .dll de los JARs de natives
-            if (minorVersion(version) <= 12) { // Versiones antiguas usan LWJGL 2, donde la extracción física es OBLIGATORIA
+            if (minorVersion(version) <= 12) {
                 System.out.println("Extrayendo binarios nativos para LWJGL 2...");
                 for (String jarPath : unicas.values()) {
                     if (jarPath.contains("natives") || jarPath.contains("legacyfabric")) {
@@ -190,9 +200,9 @@ public class MinecraftLauncherService {
             }
             
             command.add("--username");
-            command.add(username != null && !username.isEmpty() ? username : "PlayerLFZ");
+            command.add(effectiveUsername);
             command.add("--version");
-            command.add(instance.getName());
+            command.add(finalVersionId);
             command.add("--gameDir");
             command.add(instanceDir.getAbsolutePath());
             command.add("--assetsDir");
@@ -207,6 +217,13 @@ public class MinecraftLauncherService {
                 command.add(session.accessToken);
                 command.add("--userType");
                 command.add("msa");
+            } else if (usingLocalSkinAgent) {
+                command.add("--uuid");
+                command.add(AuthlibInjectorService.computeOfflineUuid(effectiveUsername).toString());
+                command.add("--accessToken");
+                command.add("lfz-local-skin");
+                command.add("--userType");
+                command.add("mojang");
             } else {
                 command.add("--uuid");
                 command.add("00000000-0000-0000-0000-000000000000");
@@ -217,46 +234,43 @@ public class MinecraftLauncherService {
             command.add("--userProperties");
             command.add("{}");
             
-            // Resolución por defecto para evitar ventana en miniatura o texturas rotas
+            // Resolución por defecto
             command.add("--width");
             command.add("854");
             command.add("--height");
             command.add("480");
 
-            ProcessBuilder pb = new ProcessBuilder(command);
-            pb.directory(instanceDir); 
-            pb.redirectErrorStream(true);
-
-            if (minorVersion(version) >= 19) {
-                // Windows a veces arroja GL_INVALID_OPERATION con VSync
-                // Ya no inyectamos --quickPlaySingleplayer porque crashea el parser si no se da un nombre de mundo.
-            }
-
-            // Inyectar argumentos adicionales de Forge/NeoForge (ignorar placeholders vanilla)
+            // Inyectar argumentos adicionales de Forge/NeoForge antes de construir el ProcessBuilder
             if ("FORGE".equals(instance.getType()) || "NEOFORGE".equals(instance.getType())) {
                 List<String> extraArgs = VersionParser.getExtraArgs(gameDir, finalVersionId);
                 command.addAll(extraArgs);
             }
 
+            ProcessBuilder pb = new ProcessBuilder(command);
+            pb.directory(instanceDir); 
+            pb.redirectErrorStream(true);
+
             // Aplicar preferencia de GPU (usa tarjeta dedicada si el usuario lo activó)
             LauncherSettings.applyGpuPreferenceToProcess(pb);
 
-            // [NVIDIA + Sodium] Desactivar los workarounds de Sodium que causan pantalla negra (GL_INVALID_OPERATION / DWM crash) en GPUs NVIDIA modernas.
-            try {
-                File configDir = new File(instanceDir, "config");
-                if (!configDir.exists()) configDir.mkdirs();
-                File sodiumConfig = new File(configDir, "sodium-mixin.properties");
-                String propertiesContent = "";
-                if (sodiumConfig.exists()) {
-                    propertiesContent = new String(java.nio.file.Files.readAllBytes(sodiumConfig.toPath()));
+            // [NVIDIA + Sodium] Solo si la instancia tiene Sodium instalado
+            if (hasSodiumMod(instanceDir)) {
+                try {
+                    File configDir = new File(instanceDir, "config");
+                    if (!configDir.exists()) configDir.mkdirs();
+                    File sodiumConfig = new File(configDir, "sodium-mixin.properties");
+                    String propertiesContent = "";
+                    if (sodiumConfig.exists()) {
+                        propertiesContent = Files.readString(sodiumConfig.toPath(), StandardCharsets.UTF_8);
+                    }
+                    if (!propertiesContent.contains("mixin.workarounds=false")) {
+                        propertiesContent += "\nmixin.workarounds=false\n";
+                        Files.writeString(sodiumConfig.toPath(), propertiesContent, StandardCharsets.UTF_8);
+                        System.out.println("Aplicado parche para NVIDIA + Sodium en " + sodiumConfig.getName());
+                    }
+                } catch (Exception e) {
+                    System.err.println("Error aplicando parche de Sodium: " + e.getMessage());
                 }
-                if (!propertiesContent.contains("mixin.workarounds=false")) {
-                    propertiesContent += "\nmixin.workarounds=false\n";
-                    java.nio.file.Files.write(sodiumConfig.toPath(), propertiesContent.getBytes(), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.TRUNCATE_EXISTING);
-                    System.out.println("Aplicado parche para NVIDIA + Sodium en " + sodiumConfig.getName());
-                }
-            } catch (Exception e) {
-                System.err.println("Error aplicando parche de Sodium: " + e.getMessage());
             }
 
             System.out.println("!Ejecutando proceso!");
@@ -272,14 +286,17 @@ public class MinecraftLauncherService {
             Process process = pb.start();
 
             boolean showLogs = java.util.prefs.Preferences.userNodeForPackage(com.lfz.MainController.class).getBoolean("show_logs", false);
-            javafx.scene.control.TextArea logArea = null;
+            AtomicReference<javafx.scene.control.TextArea> logAreaRef = new AtomicReference<>();
+            Queue<String> logQueue = new ConcurrentLinkedQueue<>();
+            AtomicBoolean flushScheduled = new AtomicBoolean(false);
+
             if (showLogs) {
-                logArea = new javafx.scene.control.TextArea();
-                logArea.setEditable(false);
-                logArea.setStyle("-fx-control-inner-background: black; -fx-text-fill: #00ff00; -fx-font-family: 'Consolas', monospace; -fx-font-size: 12px;");
-                javafx.scene.control.TextArea finalLogArea = logArea;
                 javafx.application.Platform.runLater(() -> {
-                    javafx.scene.Scene scene = new javafx.scene.Scene(new javafx.scene.layout.StackPane(finalLogArea), 800, 600);
+                    javafx.scene.control.TextArea area = new javafx.scene.control.TextArea();
+                    area.setEditable(false);
+                    area.setStyle("-fx-control-inner-background: black; -fx-text-fill: #00ff00; -fx-font-family: 'Consolas', monospace; -fx-font-size: 12px;");
+                    logAreaRef.set(area);
+                    javafx.scene.Scene scene = new javafx.scene.Scene(new javafx.scene.layout.StackPane(area), 800, 600);
                     javafx.stage.Stage stage = new javafx.stage.Stage();
                     stage.setTitle("Consola de Ejecucion LFZ - " + instance.getName());
                     stage.setScene(scene);
@@ -287,43 +304,46 @@ public class MinecraftLauncherService {
                 });
             }
 
-            
             // Watchdog para ocultar el launcher después de un tiempo máximo si no detectamos los logs
             int minor = minorVersion(version);
             int maxDelay = (minor >= 13 || minor == 99) ? 12000 : 5000; 
-            boolean[] started = {false};
-            boolean[] processExited = {false};
+            AtomicBoolean started = new AtomicBoolean(false);
+            AtomicBoolean processExited = new AtomicBoolean(false);
             
-            new Thread(() -> {
-                try { Thread.sleep(maxDelay); } catch(Exception e){}
-                if (!started[0] && !processExited[0] && onGameStarted != null) {
-                    started[0] = true;
+            Thread watchdog = new Thread(() -> {
+                try { Thread.sleep(maxDelay); } catch (InterruptedException ignored) {}
+                if (!processExited.get() && started.compareAndSet(false, true) && onGameStarted != null) {
                     onGameStarted.run();
                 }
-            }).start();
+            }, "mc-launch-watchdog");
+            watchdog.setDaemon(true);
+            watchdog.start();
             
-            BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
-            String line;
-            javafx.scene.control.TextArea refLogArea = logArea;
-            while ((line = reader.readLine()) != null) {
-                System.out.println("[Minecraft] " + line);
-                if (refLogArea != null) {
-                    final String logLine = line;
-                    javafx.application.Platform.runLater(() -> refLogArea.appendText(logLine + "\n"));
-                }
-                
-                // Detectar si el juego ya inicializó su ventana o librerías principales
-                if (!started[0] && onGameStarted != null) {
-                    String lower = line.toLowerCase();
-                    if (lower.contains("lwjgl") || lower.contains("openal") || lower.contains("sound engine") 
-                        || lower.contains("backend library") || lower.contains("setting user")) {
-                        started[0] = true;
-                        onGameStarted.run();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    System.out.println("[Minecraft] " + line);
+                    if (showLogs) {
+                        logQueue.offer(line);
+                        if (flushScheduled.compareAndSet(false, true)) {
+                            javafx.application.Platform.runLater(() -> flushLogQueue(logQueue, logAreaRef.get(), flushScheduled));
+                        }
+                    }
+                    
+                    if (!started.get() && onGameStarted != null) {
+                        String lower = line.toLowerCase();
+                        if (lower.contains("lwjgl") || lower.contains("openal") || lower.contains("sound engine") 
+                            || lower.contains("backend library") || lower.contains("setting user")) {
+                            if (started.compareAndSet(false, true)) {
+                                onGameStarted.run();
+                            }
+                        }
                     }
                 }
             }
             
-            processExited[0] = true;
+            processExited.set(true);
+            watchdog.interrupt();
             System.out.println("Cerrado con codigo: " + process.waitFor());
 
         } catch (Exception e) {
@@ -334,17 +354,63 @@ public class MinecraftLauncherService {
         }
     }
 
+    private static void flushLogQueue(Queue<String> queue, javafx.scene.control.TextArea area, AtomicBoolean flushScheduled) {
+        flushScheduled.set(false);
+        if (area == null) {
+            queue.clear();
+            return;
+        }
+        StringBuilder batch = new StringBuilder();
+        String line;
+        int count = 0;
+        while ((line = queue.poll()) != null && count < 200) {
+            batch.append(line).append('\n');
+            count++;
+        }
+        if (batch.length() > 0) {
+            area.appendText(batch.toString());
+            int maxChars = 200_000;
+            if (area.getLength() > maxChars) {
+                area.deleteText(0, area.getLength() - maxChars);
+            }
+        }
+        if (!queue.isEmpty() && flushScheduled.compareAndSet(false, true)) {
+            javafx.application.Platform.runLater(() -> flushLogQueue(queue, area, flushScheduled));
+        }
+    }
+
+    private static boolean hasSodiumMod(File instanceDir) {
+        File modsDir = new File(instanceDir, "mods");
+        if (!modsDir.exists() || !modsDir.isDirectory()) return false;
+        File[] files = modsDir.listFiles();
+        if (files == null) return false;
+        for (File f : files) {
+            String n = f.getName().toLowerCase();
+            if ((n.endsWith(".jar") || n.endsWith(".jar.disabled")) && n.contains("sodium")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int parseRamGb(String ram) {
+        try {
+            return Integer.parseInt(ram.replaceAll("[^0-9]", ""));
+        } catch (Exception e) {
+            return 2;
+        }
+    }
+
     private static int minorVersion(String version) {
         try {
             String[] parts = version.split("\\.");
-            // Si el mayor es > 1 (ej: 26.1), tratar como versión moderna
             int major = Integer.parseInt(parts[0]);
             if (major > 1) return 99;
             if (parts.length > 1) {
                 return Integer.parseInt(parts[1]);
             }
         } catch (Exception e) {}
-        return 99; // Assume modern if parse fails
+        return 99;
     }
 
     private static void extractNativeLibraries(File jarFile, File nativesDir) {
@@ -354,9 +420,10 @@ public class MinecraftLauncherService {
             while ((entry = zis.getNextEntry()) != null) {
                 String name = entry.getName();
                 if (!entry.isDirectory() && (name.endsWith(".dll") || name.endsWith(".so") || name.endsWith(".dylib") || name.endsWith(".jnilib"))) {
-                    File outFile = new File(nativesDir, name.substring(name.lastIndexOf('/') + 1)); // Flatten structure
+                    String safeFileName = Path.of(name).getFileName().toString();
+                    File outFile = new File(nativesDir, safeFileName);
                     try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                        byte[] buffer = new byte[1024];
+                        byte[] buffer = new byte[8192];
                         int len;
                         while ((len = zis.read(buffer)) > 0) {
                             fos.write(buffer, 0, len);

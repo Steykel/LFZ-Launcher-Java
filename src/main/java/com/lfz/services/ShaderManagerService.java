@@ -8,14 +8,16 @@ import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.URI;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import com.lfz.utils.FileManager;
 
 /**
  * Gestiona los shaderpacks locales de cada instancia y permite buscar
@@ -56,6 +58,8 @@ public class ShaderManagerService {
         public String name;
         public String iconUrl;
         public String description;
+        public String author;
+        public int downloads;
 
         @Override
         public String toString() {
@@ -66,9 +70,7 @@ public class ShaderManagerService {
     // ─── Carpeta shaderpacks ───────────────────────────────────────────────────
 
     public static File getShadersDirectory(String instanceName) {
-        String safeName = instanceName.replaceAll("[^a-zA-Z0-9_-]", "_");
-        File gameDir = com.lfz.utils.FileManager.getGameDirectory();
-        File d = new File(gameDir, "instances/" + safeName + "/shaderpacks");
+        File d = new File(FileManager.getInstanceDirectory(instanceName), "shaderpacks");
         if (!d.exists()) d.mkdirs();
         return d;
     }
@@ -115,39 +117,55 @@ public class ShaderManagerService {
      * No filtramos por versión/loader porque los shaders suelen ser universales.
      */
     public static List<ShaderResult> searchShaders(String query) throws Exception {
-        String encodedQuery = URLEncoder.encode(query, "UTF-8");
+        String cleanQuery = query != null ? query.trim() : "";
+        String encodedQuery = URLEncoder.encode(cleanQuery, StandardCharsets.UTF_8);
         // project_type:shader es la categoría correcta en Modrinth
-        String facets = URLEncoder.encode("[[\"project_type:shader\"]]", "UTF-8");
+        String facets = URLEncoder.encode("[[\"project_type:shader\"]]", StandardCharsets.UTF_8);
         String urlStr = MODRINTH_BASE + "/search?query=" + encodedQuery
-                + "&facets=" + facets + "&limit=20";
+                + "&facets=" + facets
+                + (cleanQuery.isEmpty() ? "&index=downloads" : "")
+                + "&limit=20";
 
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-        conn.setRequestProperty("User-Agent", "LFZ-Launcher/1.0");
+        HttpURLConnection conn = (HttpURLConnection) URI.create(urlStr).toURL().openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", "LFZ-Launcher/1.3");
         conn.setRequestProperty("Accept", "application/json");
 
-        if (conn.getResponseCode() != 200) {
-            throw new RuntimeException("Error Modrinth: " + conn.getResponseCode());
-        }
-
-        JsonObject response = JsonParser.parseReader(
-                new InputStreamReader(conn.getInputStream())).getAsJsonObject();
-        JsonArray hits = response.getAsJsonArray("hits");
-
-        List<ShaderResult> results = new ArrayList<>();
-        for (JsonElement el : hits) {
-            JsonObject obj = el.getAsJsonObject();
-            ShaderResult r = new ShaderResult();
-            r.id = obj.get("project_id").getAsString();
-            r.name = obj.get("title").getAsString();
-            if (obj.has("description") && !obj.get("description").isJsonNull()) {
-                r.description = obj.get("description").getAsString();
+        try {
+            if (conn.getResponseCode() != 200) {
+                throw new RuntimeException("Error Modrinth: " + conn.getResponseCode());
             }
-            if (obj.has("icon_url") && !obj.get("icon_url").isJsonNull()) {
-                r.iconUrl = obj.get("icon_url").getAsString();
+
+            try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                JsonObject response = JsonParser.parseReader(reader).getAsJsonObject();
+                JsonArray hits = response.getAsJsonArray("hits");
+
+                List<ShaderResult> results = new ArrayList<>();
+                for (JsonElement el : hits) {
+                    JsonObject obj = el.getAsJsonObject();
+                    ShaderResult r = new ShaderResult();
+                    r.id = obj.get("project_id").getAsString();
+                    r.name = obj.get("title").getAsString();
+                    if (obj.has("description") && !obj.get("description").isJsonNull()) {
+                        r.description = obj.get("description").getAsString();
+                    }
+                    if (obj.has("author") && !obj.get("author").isJsonNull()) {
+                        r.author = obj.get("author").getAsString();
+                    }
+                    if (obj.has("downloads") && !obj.get("downloads").isJsonNull()) {
+                        r.downloads = obj.get("downloads").getAsInt();
+                    }
+                    if (obj.has("icon_url") && !obj.get("icon_url").isJsonNull()) {
+                        r.iconUrl = obj.get("icon_url").getAsString();
+                    }
+                    results.add(r);
+                }
+                return results;
             }
-            results.add(r);
+        } finally {
+            conn.disconnect();
         }
-        return results;
     }
 
     // ─── Instalación desde Modrinth ───────────────────────────────────────────
@@ -164,16 +182,23 @@ public class ShaderManagerService {
 
         // Los shaders no requieren loader, obtenemos la última versión disponible
         String urlStr = MODRINTH_BASE + "/project/" + shaderId + "/version";
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-        conn.setRequestProperty("User-Agent", "LFZ-Launcher/1.0");
+        JsonArray versions;
+        HttpURLConnection conn = (HttpURLConnection) URI.create(urlStr).toURL().openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", "LFZ-Launcher/1.3");
         conn.setRequestProperty("Accept", "application/json");
 
-        if (conn.getResponseCode() != 200) {
-            throw new RuntimeException("No se encontraron versiones para el shader: " + shaderId);
+        try {
+            if (conn.getResponseCode() != 200) {
+                throw new RuntimeException("No se encontraron versiones para el shader: " + shaderId);
+            }
+            try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                versions = JsonParser.parseReader(reader).getAsJsonArray();
+            }
+        } finally {
+            conn.disconnect();
         }
-
-        JsonArray versions = JsonParser.parseReader(
-                new InputStreamReader(conn.getInputStream())).getAsJsonArray();
 
         if (versions.size() == 0) {
             throw new RuntimeException("Sin versiones disponibles para: " + shaderId);
@@ -198,16 +223,25 @@ public class ShaderManagerService {
         }
 
         String downloadUrl = targetFile.get("url").getAsString();
-        String fileName = targetFile.get("filename").getAsString();
+        String fileName = Path.of(targetFile.get("filename").getAsString()).getFileName().toString();
 
         onProgress.accept("Descargando " + fileName + "...");
 
         Path targetPath = getShadersDirectory(instanceName).toPath().resolve(fileName);
         if (!Files.exists(targetPath)) {
-            HttpURLConnection dlConn = (HttpURLConnection) new URL(downloadUrl).openConnection();
-            dlConn.setRequestProperty("User-Agent", "LFZ-Launcher/1.0");
-            try (InputStream in = dlConn.getInputStream()) {
-                Files.copy(in, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            HttpURLConnection dlConn = (HttpURLConnection) URI.create(downloadUrl).toURL().openConnection();
+            dlConn.setConnectTimeout(15000);
+            dlConn.setReadTimeout(30000);
+            dlConn.setRequestProperty("User-Agent", "LFZ-Launcher/1.3");
+            Path tempPath = targetPath.resolveSibling(fileName + ".part");
+            try {
+                try (InputStream in = dlConn.getInputStream()) {
+                    Files.copy(in, tempPath, StandardCopyOption.REPLACE_EXISTING);
+                }
+                Files.move(tempPath, targetPath, StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                dlConn.disconnect();
+                Files.deleteIfExists(tempPath);
             }
         }
 

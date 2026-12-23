@@ -2,6 +2,7 @@ package com.lfz.services;
 
 import java.io.*;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.nio.file.*;
 import java.util.function.Consumer;
@@ -83,7 +84,7 @@ public class JavaManagerService {
                 if (minor <= 16) return "8";
                 if (minor == 17) return "16";
                 if (minor == 18 || minor == 19) return "17";
-                if (minor == 20 && patch < 5) return "17";
+                if (minor == 20) return patch < 5 ? "17" : "21";
                 if (minor == 21) return "21"; // Java 21 para 1.20.5+ y 1.21.x
                 return "25"; // Java 25 para 1.22+ y otras que tengan 1.x con x >= 22
             }
@@ -110,38 +111,23 @@ public class JavaManagerService {
                 String os = getAdoptiumOS();
                 String arch = getAdoptiumArch();
                 
-                // Fallback a 21 si 25 da problemas, pero usamos el que pida el método.
-                // Usamos "ga" (General Availability). Si en el futuro falla 25/ga porque no ha salido, 
-                // se podría cambiar la API a "ea" o manejar el HTTP 404.
-                String urlStr = String.format("https://api.adoptium.net/v3/binary/latest/%s/ga/%s/%s/jre/hotspot/normal/eclipse", javaVersion, os, arch);
-                
                 progressCallback.accept("Obteniendo Java " + javaVersion + "...");
-                
-                URL url = new URL(urlStr);
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                conn.setInstanceFollowRedirects(true);
-                
+
+                String urlStr = String.format("https://api.adoptium.net/v3/binary/latest/%s/ga/%s/%s/jre/hotspot/normal/eclipse", javaVersion, os, arch);
+                HttpURLConnection conn = openConnectionFollowingRedirects(urlStr, 5);
                 int responseCode = conn.getResponseCode();
-                
+
                 // Si 'ga' no existe intentamos con 'ea'
                 if (responseCode == 404) {
+                    conn.disconnect();
                     urlStr = String.format("https://api.adoptium.net/v3/binary/latest/%s/ea/%s/%s/jre/hotspot/normal/eclipse", javaVersion, os, arch);
-                    url = new URL(urlStr);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setInstanceFollowRedirects(true);
+                    conn = openConnectionFollowingRedirects(urlStr, 5);
                     responseCode = conn.getResponseCode();
                 }
 
-                if (responseCode != 200 && responseCode != 301 && responseCode != 302 && responseCode != 303 && responseCode != 307) {
+                if (responseCode != 200) {
+                    conn.disconnect();
                     throw new RuntimeException("Error al contactar Adoptium API: HTTP " + responseCode);
-                }
-
-                // Follow redirects manually if needed
-                if (responseCode == 301 || responseCode == 302 || responseCode == 303 || responseCode == 307) {
-                    String redirectUrl = conn.getHeaderField("Location");
-                    url = new URL(redirectUrl);
-                    conn = (HttpURLConnection) url.openConnection();
-                    conn.setInstanceFollowRedirects(true);
                 }
 
                 long fileSize = conn.getContentLengthLong();
@@ -203,12 +189,7 @@ public class JavaManagerService {
         try (ZipInputStream zis = new ZipInputStream(new FileInputStream(zipFile))) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
-                File newFile = new File(targetDir, entry.getName());
-                
-                // Evitar Zip Slip vulnerability
-                if (!newFile.getCanonicalPath().startsWith(targetDir.getCanonicalPath() + File.separator)) {
-                    throw new IOException("Entrada Zip fuera del directorio objetivo: " + entry.getName());
-                }
+                File newFile = FileManager.resolveSafeChild(targetDir, entry.getName());
 
                 if (entry.isDirectory()) {
                     newFile.mkdirs();
@@ -225,6 +206,31 @@ public class JavaManagerService {
                 zis.closeEntry();
             }
         }
+    }
+
+    private static HttpURLConnection openConnectionFollowingRedirects(String urlStr, int maxRedirects) throws IOException {
+        String currentUrl = urlStr;
+        for (int i = 0; i <= maxRedirects; i++) {
+            URL url = URI.create(currentUrl).toURL();
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(60000);
+            conn.setRequestProperty("User-Agent", "LFZ-Launcher");
+
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null || location.isEmpty()) {
+                    throw new IOException("Redirección sin cabecera Location desde: " + currentUrl);
+                }
+                currentUrl = URI.create(currentUrl).resolve(location).toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new IOException("Demasiadas redirecciones al descargar Java desde: " + urlStr);
     }
 
     private static String getAdoptiumOS() {

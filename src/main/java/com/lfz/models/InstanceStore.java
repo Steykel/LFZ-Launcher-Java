@@ -5,10 +5,10 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import com.lfz.utils.FileManager;
 import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.lang.reflect.Type;
@@ -21,7 +21,7 @@ public class InstanceStore {
         if (!STORAGE_FILE.exists()) {
             return new ArrayList<>();
         }
-        try (Reader reader = new FileReader(STORAGE_FILE)) {
+        try (Reader reader = Files.newBufferedReader(STORAGE_FILE.toPath(), StandardCharsets.UTF_8)) {
             Type listType = new TypeToken<ArrayList<Instance>>(){}.getType();
             List<Instance> load = GSON.fromJson(reader, listType);
             return load != null ? load : new ArrayList<>();
@@ -32,8 +32,14 @@ public class InstanceStore {
     }
 
     public static void saveInstances(List<Instance> instances) {
-        try (Writer writer = new FileWriter(STORAGE_FILE)) {
-            GSON.toJson(instances, writer);
+        try {
+            File parent = STORAGE_FILE.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+            try (Writer writer = Files.newBufferedWriter(STORAGE_FILE.toPath(), StandardCharsets.UTF_8)) {
+                GSON.toJson(instances, writer);
+            }
         } catch (Exception e) {
             System.err.println("Error saving instances: " + e.getMessage());
         }

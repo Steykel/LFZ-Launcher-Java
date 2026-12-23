@@ -16,3 +16,6 @@ installer-output/
 *.txt
 restore.py
 head_*.java
+_local_tests/
+*.class
+

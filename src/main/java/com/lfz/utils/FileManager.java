@@ -1,6 +1,8 @@
 package com.lfz.utils;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
 
 public class FileManager {
     // Aquí definimos el nombre de tu carpeta personalizada
@@ -43,6 +45,36 @@ public class FileManager {
         }
         
         return gameDir;
+    }
+
+    /**
+     * Normaliza el nombre de una instancia para usarlo de forma segura como nombre de carpeta.
+     */
+    public static String sanitizeInstanceName(String instanceName) {
+        if (instanceName == null || instanceName.trim().isEmpty()) {
+            return "default_instance";
+        }
+        String sanitized = instanceName.trim().replaceAll("[^a-zA-Z0-9_-]", "_");
+        return sanitized.isEmpty() ? "default_instance" : sanitized;
+    }
+
+    /**
+     * Devuelve el directorio físico de una instancia dentro de .lfzlauncher/instances.
+     */
+    public static File getInstanceDirectory(String instanceName) {
+        return new File(getGameDirectory(), "instances/" + sanitizeInstanceName(instanceName));
+    }
+
+    /**
+     * Resuelve una ruta relativa garantizando que permanezca dentro de baseDir (prevención de Zip Slip / Path Traversal).
+     */
+    public static File resolveSafeChild(File baseDir, String relativePath) throws IOException {
+        Path basePath = baseDir.toPath().toAbsolutePath().normalize();
+        Path targetPath = basePath.resolve(relativePath).normalize();
+        if (!targetPath.startsWith(basePath)) {
+            throw new IOException("Ruta fuera del directorio permitido: " + relativePath);
+        }
+        return targetPath.toFile();
     }
 
     /**

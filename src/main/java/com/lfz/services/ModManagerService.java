@@ -1,11 +1,11 @@
 package com.lfz.services;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import com.lfz.utils.FileManager;
 
 public class ModManagerService {
     
@@ -27,9 +27,7 @@ public class ModManagerService {
     }
 
     public static File getModsDirectory(String instanceName) {
-        String safeName = instanceName.replaceAll("[^a-zA-Z0-9_-]", "_");
-        File gameDir = com.lfz.utils.FileManager.getGameDirectory();
-        File d = new File(gameDir, "instances/" + safeName + "/mods");
+        File d = new File(FileManager.getInstanceDirectory(instanceName), "mods");
         if (!d.exists()) {
             d.mkdirs();
         }
@@ -73,13 +71,13 @@ public class ModManagerService {
     /**
      * Comprueba si un mod de Modrinth ya está instalado. Usa dos métodos:
      * 1. Archivo de seguimiento (.installed_ids) para mods instalados con este launcher.
-     * 2. Coincidencia por nombre de archivo para mods instalados manualmente o antes
+     * 2. Coincidencia por nombre base de archivo para mods instalados manualmente o antes
      *    de que existiera el sistema de seguimiento.
      *
      * @param modName Nombre del mod (ej. "Sodium"). Puede ser null para omitir la búsqueda por archivo.
      */
     public static boolean isModrinthModInstalled(String instanceName, String modId, String modName) {
-        // Método 1: archivo de seguimiento (ahora verifica que el archivo físico realmente exista)
+        // Método 1: archivo de seguimiento (verifica que el archivo físico realmente exista)
         File tracking = getTrackingFile(instanceName);
         if (tracking.exists()) {
             try {
@@ -87,7 +85,7 @@ public class ModManagerService {
                 boolean fileChanged = false;
                 boolean found = false;
 
-                for (String line : java.nio.file.Files.readAllLines(tracking.toPath())) {
+                for (String line : Files.readAllLines(tracking.toPath(), StandardCharsets.UTF_8)) {
                     String[] parts = line.split(":", 2);
                     String id = parts[0];
                     String fileName = parts.length > 1 ? parts[1] : null;
@@ -98,35 +96,32 @@ public class ModManagerService {
                             validLines.add(line);
                             if (id.trim().equals(modId)) found = true;
                         } else {
-                            // El archivo fue borrado por el usuario, lo removemos del seguimiento
                             fileChanged = true;
                         }
                     } else {
-                        // Legacy tracking (sin nombre de archivo). 
-                        // Causa el bug de quedarse atascado para siempre si el usuario borra el mod.
-                        // Solución: lo eliminamos del registro. Si el mod sigue ahí, la búsqueda por nombre 
-                        // (Método 2) tal vez lo detecte. Si no lo detecta, el usuario podrá volver a bajarlo
-                        // y se registrará con el formato nuevo correcto.
                         fileChanged = true;
                     }
                 }
 
                 if (fileChanged) {
-                    java.nio.file.Files.write(tracking.toPath(), validLines);
+                    Files.write(tracking.toPath(), validLines, StandardCharsets.UTF_8);
                 }
 
                 if (found) return true;
             } catch (Exception e) { /* ignorar */ }
         }
 
-        // Método 2: buscar por nombre de archivo (fallback para mods instalados manualmente o legacy)
+        // Método 2: buscar por nombre base de archivo (sin sufijos de versión/loader para evitar falsos positivos)
         if (modName != null && !modName.isEmpty()) {
             String norm = modName.toLowerCase().replaceAll("[^a-z0-9]", "");
             File[] files = getModsDirectory(instanceName).listFiles();
-            if (files != null) {
+            if (files != null && !norm.isEmpty()) {
                 for (File f : files) {
-                    String fn = f.getName().toLowerCase().replaceAll("[^a-z0-9]", "");
-                    if (fn.startsWith(norm)) return true;
+                    String rawName = f.getName().toLowerCase()
+                        .replaceFirst("\\.jar(\\.disabled)?$", "")
+                        .replaceFirst("[-_](fabric|forge|neoforge|mc)?[-_]?v?\\d.*$", "");
+                    String fn = rawName.replaceAll("[^a-z0-9]", "");
+                    if (fn.equals(norm)) return true;
                 }
             }
         }
@@ -144,15 +139,14 @@ public class ModManagerService {
     public static void markModrinthInstalled(String instanceName, String modId, String fileName) {
         File tracking = getTrackingFile(instanceName);
         try {
-            // Check if already in file to avoid duplicates
             if (tracking.exists()) {
-                for (String line : java.nio.file.Files.readAllLines(tracking.toPath())) {
+                for (String line : Files.readAllLines(tracking.toPath(), StandardCharsets.UTF_8)) {
                     if (line.startsWith(modId + ":")) return;
                 }
             }
-            java.nio.file.Files.write(
+            Files.write(
                 tracking.toPath(),
-                (modId + ":" + fileName + System.lineSeparator()).getBytes(),
+                (modId + ":" + fileName + System.lineSeparator()).getBytes(StandardCharsets.UTF_8),
                 java.nio.file.StandardOpenOption.CREATE,
                 java.nio.file.StandardOpenOption.APPEND
             );

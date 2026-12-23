@@ -5,22 +5,31 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.URL;
-import java.util.ArrayList;
-import java.util.List;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class FabricDownloader {
     public static String getLatestLoaderVersion(String gameVersion) {
+        HttpURLConnection conn = null;
         try {
             String baseUrl = "https://meta.fabricmc.net/v2/versions/loader";
-            HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl).openConnection();
-            JsonArray data = JsonParser.parseReader(new InputStreamReader(conn.getInputStream())).getAsJsonArray();
-            for (int i = 0; i < data.size(); i++) {
-                JsonObject loader = data.get(i).getAsJsonObject();
-                return loader.get("version").getAsString();
+            conn = (HttpURLConnection) URI.create(baseUrl).toURL().openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("User-Agent", "LFZ-Launcher/1.3");
+            try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                JsonArray data = JsonParser.parseReader(reader).getAsJsonArray();
+                if (data.size() > 0) {
+                    JsonObject loader = data.get(0).getAsJsonObject();
+                    return loader.get("version").getAsString();
+                }
             }
         } catch (Exception e) {
             System.err.println("Error loader fabric: " + e.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
         }
         return "0.16.10"; // Fallback actualizado
     }
@@ -30,24 +39,32 @@ public class FabricDownloader {
         return "https://meta.fabricmc.net/v2/versions/loader/" + gameVersion + "/" + loaderVersion + "/profile/json";
     }
     
-    private static java.util.Set<String> supportedVersions = new java.util.HashSet<>();
+    private static final Set<String> supportedVersions = ConcurrentHashMap.newKeySet();
 
     public static void fetchSupportedVersionsAsync(Runnable onComplete) {
         new Thread(() -> {
+            HttpURLConnection conn = null;
             try {
-                // Fetch Official Fabric
                 String urlOff = "https://meta.fabricmc.net/v2/versions/game";
-                JsonArray dataOff = JsonParser.parseReader(new InputStreamReader(new URL(urlOff).openStream())).getAsJsonArray();
-                for (int i = 0; i < dataOff.size(); i++) {
-                    supportedVersions.add(dataOff.get(i).getAsJsonObject().get("version").getAsString());
+                conn = (HttpURLConnection) URI.create(urlOff).toURL().openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("User-Agent", "LFZ-Launcher/1.3");
+                try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                    JsonArray dataOff = JsonParser.parseReader(reader).getAsJsonArray();
+                    for (int i = 0; i < dataOff.size(); i++) {
+                        supportedVersions.add(dataOff.get(i).getAsJsonObject().get("version").getAsString());
+                    }
                 }
                 if (onComplete != null) {
                     onComplete.run();
                 }
             } catch (Exception e) {
                 // Ignore silent fetch error
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-        }).start();
+        }, "fabric-versions-fetch").start();
     }
 
     public static boolean isFabricSupported(String version) {

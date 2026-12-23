@@ -12,6 +12,7 @@ public class LauncherSettings {
 
     // ─── Claves ─────────────────────────────────────────────────────────────
     private static final String KEY_USE_DEDICATED_GPU = "useDedicatedGpu";
+    private static volatile Boolean cachedHasDedicatedGpu = null;
 
     // ─── GPU ─────────────────────────────────────────────────────────────────
 
@@ -20,25 +21,32 @@ public class LauncherSettings {
      * consultando las propiedades del sistema disponibles via WMI en Windows.
      */
     public static boolean hasDedicatedGpu() {
+        Boolean cached = cachedHasDedicatedGpu;
+        if (cached != null) return cached;
+
+        boolean detected = false;
         try {
             Process p = new ProcessBuilder(
                 "powershell", "-NoProfile", "-NonInteractive", "-Command",
                 "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"
             ).redirectErrorStream(true).start();
 
-            java.io.BufferedReader reader = new java.io.BufferedReader(
-                new java.io.InputStreamReader(p.getInputStream()));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String lower = line.toLowerCase();
-                if (lower.contains("nvidia") || lower.contains("amd") ||
-                    lower.contains("radeon") || lower.contains("geforce") || lower.contains("arc")) {
-                    return true;
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String lower = line.toLowerCase();
+                    if (lower.contains("nvidia") || lower.contains("amd") ||
+                        lower.contains("radeon") || lower.contains("geforce") || lower.contains("arc")) {
+                        detected = true;
+                        break;
+                    }
                 }
             }
             p.waitFor();
         } catch (Exception ignored) {}
-        return false;
+        cachedHasDedicatedGpu = detected;
+        return detected;
     }
 
     /** Devuelve la lista de nombres de GPUs del sistema. */

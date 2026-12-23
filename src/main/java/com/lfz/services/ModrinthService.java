@@ -4,25 +4,33 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.URI;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public class ModrinthService {
 
     private static final String BASE_URL = "https://api.modrinth.com/v2";
+    private static final String USER_AGENT = "LFZ-Launcher/1.3";
 
     public static class ModResult {
         public String id; // Modrinth uses String hashes for IDs
         public String name;
+        public String description;
+        public String author;
+        public int downloads;
         public String downloadUrl;
         public String iconUrl;
 
@@ -32,69 +40,112 @@ public class ModrinthService {
         }
     }
 
-    public static List<ModResult> searchMods(String query, String version, String loader) throws Exception {
+    private static String normalizeLoaderForMods(String loader) {
+        if (loader == null) {
+            throw new IllegalArgumentException("Cargador de instancia no especificado.");
+        }
         String safeLoader = loader.toLowerCase();
         if (safeLoader.equals("vanilla") || safeLoader.equals("optifine")) {
-            safeLoader = "forge"; // Default to forge if vanilla or optifine is selected and they search mods
+            throw new IllegalArgumentException("Esta instancia es " + loader + ". Usa Fabric, Forge o NeoForge para instalar mods.");
         }
+        return safeLoader;
+    }
+
+    private static HttpURLConnection openGet(String urlString) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) URI.create(urlString).toURL().openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        conn.setRequestProperty("Accept", "application/json");
+        return conn;
+    }
+
+    public static List<ModResult> searchMods(String query, String version, String loader) throws Exception {
+        String safeLoader = normalizeLoaderForMods(loader);
 
         // Modrinth Facets format: [["versions:1.20.1"],["categories:fabric"]]
         String facets = "[[\"versions:" + version + "\"],[\"categories:" + safeLoader + "\"]]";
-        String encodedFacets = URLEncoder.encode(facets, "UTF-8");
-        String encodedQuery = URLEncoder.encode(query, "UTF-8");
+        String encodedFacets = URLEncoder.encode(facets, StandardCharsets.UTF_8);
+        String cleanQuery = query != null ? query.trim() : "";
+        String encodedQuery = URLEncoder.encode(cleanQuery, StandardCharsets.UTF_8);
 
-        String urlString = BASE_URL + "/search?query=" + encodedQuery + "&facets=" + encodedFacets + "&limit=15";
+        String urlString = BASE_URL + "/search?query=" + encodedQuery
+                + "&facets=" + encodedFacets
+                + (cleanQuery.isEmpty() ? "&index=downloads" : "")
+                + "&limit=15";
 
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlString).openConnection();
-        conn.setRequestProperty("Accept", "application/json");
-
-        if (conn.getResponseCode() != 200) {
-            throw new RuntimeException("Error en Modrinth API: " + conn.getResponseCode());
-        }
-
-        JsonObject response = JsonParser.parseReader(new InputStreamReader(conn.getInputStream())).getAsJsonObject();
-        JsonArray hits = response.getAsJsonArray("hits");
-
-        List<ModResult> results = new ArrayList<>();
-        for (JsonElement el : hits) {
-            JsonObject mod = el.getAsJsonObject();
-            ModResult r = new ModResult();
-            r.id = mod.get("project_id").getAsString();
-            r.name = mod.get("title").getAsString();
-            if (mod.has("icon_url") && !mod.get("icon_url").isJsonNull()) {
-                r.iconUrl = mod.get("icon_url").getAsString();
+        HttpURLConnection conn = openGet(urlString);
+        try {
+            if (conn.getResponseCode() != 200) {
+                throw new RuntimeException("Error en Modrinth API: " + conn.getResponseCode());
             }
-            results.add(r);
+
+            try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                JsonObject response = JsonParser.parseReader(reader).getAsJsonObject();
+                JsonArray hits = response.getAsJsonArray("hits");
+
+                List<ModResult> results = new ArrayList<>();
+                for (JsonElement el : hits) {
+                    JsonObject mod = el.getAsJsonObject();
+                    ModResult r = new ModResult();
+                    r.id = mod.get("project_id").getAsString();
+                    r.name = mod.get("title").getAsString();
+                    if (mod.has("description") && !mod.get("description").isJsonNull()) {
+                        r.description = mod.get("description").getAsString();
+                    }
+                    if (mod.has("author") && !mod.get("author").isJsonNull()) {
+                        r.author = mod.get("author").getAsString();
+                    }
+                    if (mod.has("downloads") && !mod.get("downloads").isJsonNull()) {
+                        r.downloads = mod.get("downloads").getAsInt();
+                    }
+                    if (mod.has("icon_url") && !mod.get("icon_url").isJsonNull()) {
+                        r.iconUrl = mod.get("icon_url").getAsString();
+                    }
+                    results.add(r);
+                }
+                return results;
+            }
+        } finally {
+            conn.disconnect();
         }
-        return results;
     }
 
     public static void installModAndDependencies(String modId, String version, String loader, Path modsDir,
             Consumer<String> onProgress, java.util.function.BiConsumer<String, String> onInstalled) throws Exception {
-        
-        onProgress.accept("Obteniendo info del mod " + modId);
+        installModAndDependenciesRecursive(modId, version, loader, modsDir, onProgress, onInstalled, new HashSet<>());
+    }
 
-        String safeLoader = loader.toLowerCase();
-        if (safeLoader.equals("vanilla") || safeLoader.equals("optifine")) {
-            safeLoader = "forge";
+    private static void installModAndDependenciesRecursive(String modId, String version, String loader, Path modsDir,
+            Consumer<String> onProgress, java.util.function.BiConsumer<String, String> onInstalled,
+            Set<String> visitedModIds) throws Exception {
+        if (!visitedModIds.add(modId)) {
+            return;
         }
+
+        String safeLoader = normalizeLoaderForMods(loader);
+        onProgress.accept("Obteniendo info del mod " + modId);
 
         String loadersArray = "[\"" + safeLoader + "\"]";
         String gameVersionsArray = "[\"" + version + "\"]";
         
         String urlString = BASE_URL + "/project/" + modId + "/version" +
-                "?loaders=" + URLEncoder.encode(loadersArray, "UTF-8") +
-                "&game_versions=" + URLEncoder.encode(gameVersionsArray, "UTF-8");
+                "?loaders=" + URLEncoder.encode(loadersArray, StandardCharsets.UTF_8) +
+                "&game_versions=" + URLEncoder.encode(gameVersionsArray, StandardCharsets.UTF_8);
 
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlString).openConnection();
-        conn.setRequestProperty("Accept", "application/json");
-
-        if (conn.getResponseCode() != 200) {
-            onProgress.accept("No se encontro versiones para: " + modId);
-            return;
+        JsonArray versions;
+        HttpURLConnection conn = openGet(urlString);
+        try {
+            if (conn.getResponseCode() != 200) {
+                onProgress.accept("No se encontro versiones para: " + modId);
+                return;
+            }
+            try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                versions = JsonParser.parseReader(reader).getAsJsonArray();
+            }
+        } finally {
+            conn.disconnect();
         }
-
-        JsonArray versions = JsonParser.parseReader(new InputStreamReader(conn.getInputStream())).getAsJsonArray();
         
         if (versions.size() == 0) {
             onProgress.accept("No compatible: " + modId);
@@ -125,6 +176,8 @@ public class ModrinthService {
 
         // Extraer archivo principal
         JsonArray files = targetVersion.getAsJsonArray("files");
+        if (files == null || files.size() == 0) return;
+
         JsonObject targetFile = files.get(0).getAsJsonObject();
         for (JsonElement el : files) {
             JsonObject f = el.getAsJsonObject();
@@ -135,37 +188,52 @@ public class ModrinthService {
         }
 
         String downloadUrl = targetFile.get("url").getAsString();
-        String fileName = targetFile.get("filename").getAsString();
+        String rawFileName = targetFile.get("filename").getAsString();
+        String safeFileName = Path.of(rawFileName).getFileName().toString();
 
-        onProgress.accept("Descargando " + fileName);
-        Path targetPath = modsDir.resolve(fileName);
+        onProgress.accept("Descargando " + safeFileName);
+        Path targetPath = modsDir.resolve(safeFileName);
         if (!Files.exists(targetPath)) {
             downloadFile(downloadUrl, targetPath);
         }
         
         if (onInstalled != null) {
-            onInstalled.accept(modId, fileName);
+            onInstalled.accept(modId, safeFileName);
         }
 
         // Dependencias
-        JsonArray dependencies = targetVersion.getAsJsonArray("dependencies");
-        for (JsonElement el : dependencies) {
-            JsonObject dep = el.getAsJsonObject();
-            if (dep.has("dependency_type") && dep.get("dependency_type").getAsString().equals("required")) {
-                if (dep.has("project_id") && !dep.get("project_id").isJsonNull()) {
-                    String depProjectId = dep.get("project_id").getAsString();
-                    onProgress.accept("Resolviendo dependencia " + depProjectId);
-                    installModAndDependencies(depProjectId, version, loader, modsDir, onProgress, onInstalled);
+        if (targetVersion.has("dependencies") && targetVersion.get("dependencies").isJsonArray()) {
+            JsonArray dependencies = targetVersion.getAsJsonArray("dependencies");
+            for (JsonElement el : dependencies) {
+                JsonObject dep = el.getAsJsonObject();
+                if (dep.has("dependency_type") && dep.get("dependency_type").getAsString().equals("required")) {
+                    if (dep.has("project_id") && !dep.get("project_id").isJsonNull()) {
+                        String depProjectId = dep.get("project_id").getAsString();
+                        onProgress.accept("Resolviendo dependencia " + depProjectId);
+                        installModAndDependenciesRecursive(depProjectId, version, loader, modsDir, onProgress, onInstalled, visitedModIds);
+                    }
                 }
             }
         }
     }
 
     private static void downloadFile(String urlStr, Path target) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-        conn.setRequestProperty("User-Agent", "LFZ-Launcher/1.0"); // Modrinth requests User-Agent
-        try (InputStream in = conn.getInputStream()) {
-            Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+        HttpURLConnection conn = (HttpURLConnection) URI.create(urlStr).toURL().openConnection();
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", USER_AGENT);
+        Path tempPath = target.resolveSibling(target.getFileName().toString() + ".part");
+        try {
+            if (conn.getResponseCode() >= 400) {
+                throw new IOException("HTTP " + conn.getResponseCode() + " al descargar " + urlStr);
+            }
+            try (InputStream in = conn.getInputStream()) {
+                Files.copy(in, tempPath, StandardCopyOption.REPLACE_EXISTING);
+            }
+            Files.move(tempPath, target, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            conn.disconnect();
+            Files.deleteIfExists(tempPath);
         }
     }
 }

@@ -4,7 +4,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
 public class UpdateCheckerService {
@@ -19,28 +20,33 @@ public class UpdateCheckerService {
      */
     public static void checkForUpdates(String currentVersion, Consumer<String> onUpdateAvailable) {
         new Thread(() -> {
+            HttpURLConnection conn = null;
             try {
-                HttpURLConnection conn = (HttpURLConnection) new URL(API_URL).openConnection();
+                conn = (HttpURLConnection) URI.create(API_URL).toURL().openConnection();
                 conn.setRequestProperty("Accept", "application/vnd.github.v3+json");
+                conn.setRequestProperty("User-Agent", "LFZ-Launcher");
                 conn.setConnectTimeout(5000);
                 conn.setReadTimeout(5000);
 
                 if (conn.getResponseCode() == 200) {
-                    JsonObject response = JsonParser.parseReader(new InputStreamReader(conn.getInputStream())).getAsJsonObject();
-                    String latestTag = response.get("tag_name").getAsString();
-                    
-                    // Limpiar el tag por si viene como "v1.4.0" o "1.4.0"
-                    String latestVersion = latestTag.replaceAll("[^0-9.]", "");
-                    String current = currentVersion.replaceAll("[^0-9.]", "");
+                    try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                        JsonObject response = JsonParser.parseReader(reader).getAsJsonObject();
+                        String latestTag = response.get("tag_name").getAsString();
+                        
+                        String latestVersion = latestTag.replaceAll("[^0-9.]", "");
+                        String current = currentVersion.replaceAll("[^0-9.]", "");
 
-                    if (isNewerVersion(current, latestVersion)) {
-                        onUpdateAvailable.accept(DOWNLOAD_URL);
+                        if (isNewerVersion(current, latestVersion)) {
+                            onUpdateAvailable.accept(DOWNLOAD_URL);
+                        }
                     }
                 }
             } catch (Exception e) {
                 System.err.println("Error al comprobar actualizaciones: " + e.getMessage());
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-        }).start();
+        }, "update-checker").start();
     }
 
     /**

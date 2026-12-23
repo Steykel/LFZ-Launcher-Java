@@ -1,42 +1,63 @@
 package com.lfz.services;
 
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public class OptifineManagerService {
 
-    private static java.util.Set<String> supportedVersions = new java.util.HashSet<>();
+    private static final Set<String> supportedVersions = ConcurrentHashMap.newKeySet();
 
-    public static void fetchSupportedVersionsAsync(Runnable onComplete) {
-        new Thread(() -> {
-            try {
-                HttpURLConnection conn = (HttpURLConnection) new URL("https://optifine.net/downloads").openConnection();
-                conn.setRequestMethod("GET");
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
-                
-                java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(conn.getInputStream()));
+    private static String fetchHtml(String urlStr) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) URI.create(urlStr).toURL().openConnection();
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+        try {
+            if (conn.getResponseCode() != 200) {
+                throw new IOException("HTTP " + conn.getResponseCode() + " al consultar " + urlStr);
+            }
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
                 StringBuilder html = new StringBuilder();
                 String line;
                 while ((line = br.readLine()) != null) {
                     html.append(line).append("\n");
                 }
-                br.close();
+                return html.toString();
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    public static void fetchSupportedVersionsAsync(Runnable onComplete) {
+        new Thread(() -> {
+            try {
+                String html = fetchHtml("https://optifine.net/downloads");
 
                 java.util.regex.Pattern p = java.util.regex.Pattern.compile("OptiFine_([0-9\\.]+)_");
-                java.util.regex.Matcher m = p.matcher(html.toString());
+                java.util.regex.Matcher m = p.matcher(html);
                 while (m.find()) {
                     String ver = m.group(1);
                     if (ver.matches("1\\.\\d+\\.0")) {
@@ -48,7 +69,7 @@ public class OptifineManagerService {
             } catch (Exception e) {
                 System.err.println("Error obteniendo versiones de OptiFine: " + e.getMessage());
             }
-        }).start();
+        }, "optifine-versions-fetch").start();
     }
 
     public static boolean isOptifineSupported(String version) {
@@ -67,67 +88,48 @@ public class OptifineManagerService {
             // 1. Conectar a optifine.net y extraer la ultima version
             String downloadUrl = null;
             String bestJarName = null;
+            String htmlStr = fetchHtml("https://optifine.net/downloads");
 
-            HttpURLConnection conn = (HttpURLConnection) new URL("https://optifine.net/downloads").openConnection();
-            conn.setRequestMethod("GET");
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
-            
-            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(conn.getInputStream()));
-            StringBuilder html = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) {
-                html.append(line).append("\n");
-            }
-            br.close();
+            // Adaptar regex para soportar releases estables y previews, así como "1.8.0" vs "1.21" o "26.3"
+            String quotedVersion = java.util.regex.Pattern.quote(version);
+            String versionRegex = version.matches("\\d+\\.\\d+") ? (quotedVersion + "(?:\\.0)?") : quotedVersion;
 
-            // Adaptar version para el regex (ej: 1.8 -> 1.8.0)
-            String searchVersion = version;
-            if (searchVersion.matches("1\\.\\d+")) {
-                searchVersion += "\\.0";
-            } else {
-                searchVersion = searchVersion.replace(".", "\\.");
-            }
-
-            // Buscar todas las versiones que coincidan con la solicitada
-            java.util.regex.Pattern p = java.util.regex.Pattern.compile("adloadx\\?f=(OptiFine_" + searchVersion + "[^\"]+\\.jar)");
-            java.util.regex.Matcher m = p.matcher(html.toString());
-            List<String> optifineJars = new ArrayList<>();
+            java.util.regex.Pattern p = java.util.regex.Pattern.compile(
+                "adloadx\\?f=((?:preview_)?OptiFine_" + versionRegex + "_[^\"'&]+\\.jar)"
+            );
+            java.util.regex.Matcher m = p.matcher(htmlStr);
+            List<String> stableJars = new ArrayList<>();
+            List<String> previewJars = new ArrayList<>();
             while (m.find()) {
-                optifineJars.add(m.group(1));
+                String jar = m.group(1);
+                if (jar.startsWith("preview_")) {
+                    if (!previewJars.contains(jar)) previewJars.add(jar);
+                } else {
+                    if (!stableJars.contains(jar)) stableJars.add(jar);
+                }
             }
 
-            if (optifineJars.isEmpty()) {
-                // Debug: mostrar primeras líneas del HTML para diagnosticar si optifine.net cambió su estructura
-                String htmlStr = html.toString();
+            if (stableJars.isEmpty() && previewJars.isEmpty()) {
                 int htmlPreview = Math.min(htmlStr.length(), 2000);
                 System.err.println("DEBUG HTML optifine.net (primeros 2000 chars):");
                 System.err.println(htmlStr.substring(0, htmlPreview));
                 throw new RuntimeException("No se encontro OptiFine para la version " + version + " en optifine.net. Puede que el sitio haya cambiado su estructura o que la version no exista.");
             }
 
-            optifineJars.sort(Collections.reverseOrder());
-            bestJarName = optifineJars.get(0);
+            // optifine.net lista la versión más reciente primero en cada sección; priorizar estable sobre preview
+            bestJarName = !stableJars.isEmpty() ? stableJars.get(0) : previewJars.get(0);
 
             // 2. Extraer el link directo evadiendo la publicidad de adloadx
             String adloadUrl = "https://optifine.net/adloadx?f=" + bestJarName;
-            HttpURLConnection adConn = (HttpURLConnection) new URL(adloadUrl).openConnection();
-            adConn.setRequestMethod("GET");
-            adConn.setRequestProperty("User-Agent", "Mozilla/5.0");
-
-            java.io.BufferedReader adReader = new java.io.BufferedReader(new java.io.InputStreamReader(adConn.getInputStream()));
-            StringBuilder adHtml = new StringBuilder();
-            while ((line = adReader.readLine()) != null) {
-                adHtml.append(line).append("\n");
-            }
-            adReader.close();
+            String adHtml = fetchHtml(adloadUrl);
 
             java.util.regex.Pattern dlPattern = java.util.regex.Pattern.compile("downloadx\\?f=[^'\"]+");
-            java.util.regex.Matcher dlMatcher = dlPattern.matcher(adHtml.toString());
+            java.util.regex.Matcher dlMatcher = dlPattern.matcher(adHtml);
             if (dlMatcher.find()) {
                 downloadUrl = "https://optifine.net/" + dlMatcher.group();
             } else {
                 System.err.println("DEBUG HTML adloadx:");
-                System.err.println(adHtml.toString().substring(0, Math.min(adHtml.length(), 1000)));
+                System.err.println(adHtml.substring(0, Math.min(adHtml.length(), 1000)));
                 throw new RuntimeException("No se encontro el enlace directo de descarga en adloadx. optifine.net puede haber cambiado su estructura.");
             }
 
@@ -140,26 +142,7 @@ public class OptifineManagerService {
             File optiBaseJar  = new File(reqDir, finalVersionId + ".jar");
             File optiBaseJson = new File(reqDir, finalVersionId + ".json");
 
-            // Verificar si el JSON existente es válido (sin OptiFineForgeTweaker y con launchwrapper)
-            boolean jsonEsValido = false;
-            if (optiBaseJson.exists()) {
-                String existingJson = new String(Files.readAllBytes(optiBaseJson.toPath()));
-                jsonEsValido = !existingJson.contains("OptiFineForgeTweaker") &&
-                               existingJson.contains("launchwrapper:1.12");
-            }
-
-            // Si ya están ambos y el JSON es correcto, no hacer nada
-            if (optiBaseJar.exists() && jsonEsValido) {
-                System.out.println("OptiFine ya instalado para " + version + ".");
-                return;
-            }
-
-            if (optiBaseJar.exists() && !jsonEsValido) {
-                System.out.println("JSON de OptiFine invalido, regenerando...");
-            }
-
-
-            // 3. Descargar el JAR instalador con caché por nombre exacto
+            // Descargar el JAR instalador con caché por nombre exacto
             File cacheDir = new File(gameDir, "optifine-cache");
             cacheDir.mkdirs();
             File tempOptiJar = new File(cacheDir, bestJarName);
@@ -168,9 +151,24 @@ public class OptifineManagerService {
                 downloadFile(downloadUrl, tempOptiJar);
             }
 
+            String launchwrapperCoord = ensureLaunchwrapperFromOptifine(gameDir, tempOptiJar);
+
+            // Verificar si el JSON existente es válido (con launchwrapper-of actualizado y sin OptiFineForgeTweaker)
+            boolean jsonEsValido = isValidOptifineJson(optiBaseJson, launchwrapperCoord);
+
+            // Si ya están ambos y el JSON es correcto, no hacer nada
+            if (optiBaseJar.exists() && jsonEsValido) {
+                System.out.println("OptiFine ya instalado para " + version + ".");
+                return;
+            }
+
+            if (optiBaseJar.exists() && !jsonEsValido) {
+                System.out.println("JSON de OptiFine invalido o desactualizado, regenerando...");
+            }
+
             // 4. Calcular el nombre canónico que usa OptiFine internamente
-            // Ej: "OptiFine_1.8.0_HD_U_I7.jar" -> canonicalVersion="1.8.0", buildSuffix="HD_U_I7"
-            String parsedName = bestJarName.replace("OptiFine_", "").replace(".jar", "");
+            // Ej: "OptiFine_1.8.0_HD_U_I7.jar" o "preview_OptiFine_26.2_HD_U_K2_pre5.jar"
+            String parsedName = bestJarName.replaceFirst("^preview_", "").replace("OptiFine_", "").replace(".jar", "");
             int firstUnderscore = parsedName.indexOf('_');
             String canonicalVersion = (firstUnderscore >= 0) ? parsedName.substring(0, firstUnderscore) : parsedName;
             String buildSuffix     = (firstUnderscore >= 0) ? parsedName.substring(firstUnderscore + 1) : "";
@@ -193,44 +191,23 @@ public class OptifineManagerService {
                 applyOptifinePatches(tempOptiJar, vanillaJar, optiBaseJar, gameDir, officialFolderName);
             }
 
-            // 7. Generar JSON si falta o si tiene tweakClass incorrecto (OptiFineForgeTweaker)
-            boolean jsonNeedsRegen = !optiBaseJson.exists();
-            if (!jsonNeedsRegen && optiBaseJson.exists()) {
-                String existingJson = new String(Files.readAllBytes(optiBaseJson.toPath()));
-                if (existingJson.contains("OptiFineForgeTweaker") || 
-                    (existingJson.contains("launchwrapper.Launch") && !existingJson.contains("launchwrapper:1.12"))) {
-                    jsonNeedsRegen = true;
-                    System.out.println("JSON de OptiFine incorrecto detectado, regenerando...");
-                }
-            }
+            // 7. Generar JSON si falta o si es inválido
+            boolean jsonNeedsRegen = !isValidOptifineJson(optiBaseJson, launchwrapperCoord);
             if (jsonNeedsRegen && optiBaseJar.exists()) {
                 File officialJson = new File(gameDir, "versions/" + officialFolderName + "/" + officialFolderName + ".json");
                 if (officialJson.exists()) {
-                    String content = new String(Files.readAllBytes(officialJson.toPath()));
+                    String content = Files.readString(officialJson.toPath(), StandardCharsets.UTF_8);
                     content = content.replace("\"" + officialFolderName + "\"", "\"" + finalVersionId + "\"");
-                    Files.write(optiBaseJson.toPath(), content.getBytes());
+                    Files.writeString(optiBaseJson.toPath(), content, StandardCharsets.UTF_8);
                     System.out.println("JSON copiado del instalador oficial.");
                 } else {
                     String tweakClass = extractTweakClassFromJar(tempOptiJar);
                     if (tweakClass == null) tweakClass = "optifine.OptiFineTweaker";
                     String vanillaVer = vanillaJar.getParentFile().getName();
-                    String jsonContent = buildMinimalOptifineJson(finalVersionId, vanillaVer, tweakClass);
-                    Files.write(optiBaseJson.toPath(), jsonContent.getBytes());
-                    System.out.println("JSON minimo de OptiFine generado.");
+                    String jsonContent = buildMinimalOptifineJson(finalVersionId, vanillaVer, tweakClass, launchwrapperCoord);
+                    Files.writeString(optiBaseJson.toPath(), jsonContent, StandardCharsets.UTF_8);
+                    System.out.println("JSON minimo de OptiFine generado (" + launchwrapperCoord + ").");
                 }
-            }
-
-            // CRÍTICO: OptiFine usa launchwrapper para arrancar pero ese JAR no viene en el vanilla 1.8.9.
-            // Sin este archivo, Java arroja "no se ha encontrado la clase principal net.minecraft.launchwrapper.Launch"
-            File lwDir = new File(gameDir, "libraries/net/minecraft/launchwrapper/1.12");
-            lwDir.mkdirs();
-            File lwJar = new File(lwDir, "launchwrapper-1.12.jar");
-            if (!lwJar.exists() || lwJar.length() < 1000) {
-                System.out.println("Descargando launchwrapper-1.12.jar (requerido por OptiFine)...");
-                downloadFile("https://libraries.minecraft.net/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar", lwJar);
-                System.out.println("launchwrapper-1.12.jar descargado correctamente.");
-            } else {
-                System.out.println("launchwrapper-1.12.jar ya existe.");
             }
 
         } catch (RuntimeException e) {
@@ -268,15 +245,7 @@ public class OptifineManagerService {
             Class<?> installerClass = cl.loadClass("optifine.Installer");
             Method doInstall = installerClass.getMethod("doInstall", File.class);
             try {
-                java.io.PrintStream originalOut = System.out;
-                System.setOut(new java.io.PrintStream(new java.io.OutputStream() {
-                    public void write(int b) {}
-                }));
-                try {
-                    doInstall.invoke(null, gameDir);
-                } finally {
-                    System.setOut(originalOut);
-                }
+                doInstall.invoke(null, gameDir);
             } catch (Exception e) {
                 Throwable cause = e.getCause() != null ? e.getCause() : e;
                 String cn = cause.getClass().getName();
@@ -354,7 +323,47 @@ public class OptifineManagerService {
         return null;
     }
 
-    private static String buildMinimalOptifineJson(String versionId, String vanillaVersion, String tweakClass) {
+    private static String ensureLaunchwrapperFromOptifine(File gameDir, File optifineJar) throws Exception {
+        try (ZipFile zip = new ZipFile(optifineJar)) {
+            ZipEntry verEntry = zip.getEntry("launchwrapper-of.txt");
+            if (verEntry != null) {
+                String ofVer;
+                try (InputStream is = zip.getInputStream(verEntry)) {
+                    ofVer = new String(is.readAllBytes(), StandardCharsets.UTF_8).trim();
+                }
+                if (!ofVer.isEmpty()) {
+                    String jarEntryName = "launchwrapper-of-" + ofVer + ".jar";
+                    ZipEntry jarEntry = zip.getEntry(jarEntryName);
+                    if (jarEntry != null) {
+                        File lwDir = new File(gameDir, "libraries/optifine/launchwrapper-of/" + ofVer);
+                        lwDir.mkdirs();
+                        File lwJar = new File(lwDir, jarEntryName);
+                        if (!lwJar.exists() || lwJar.length() < 1000) {
+                            try (InputStream is = zip.getInputStream(jarEntry)) {
+                                Files.copy(is, lwJar.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                            }
+                            System.out.println("Extraído " + jarEntryName + " desde el instalador de OptiFine.");
+                        }
+                        return "optifine:launchwrapper-of:" + ofVer;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("Advertencia extrayendo launchwrapper-of: " + e.getMessage());
+        }
+
+        // Fallback legado para versiones antiguas sin launchwrapper-of
+        File lwDir = new File(gameDir, "libraries/net/minecraft/launchwrapper/1.12");
+        lwDir.mkdirs();
+        File lwJar = new File(lwDir, "launchwrapper-1.12.jar");
+        if (!lwJar.exists() || lwJar.length() < 1000) {
+            System.out.println("Descargando launchwrapper-1.12.jar (fallback OptiFine)...");
+            downloadFile("https://libraries.minecraft.net/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar", lwJar);
+        }
+        return "net.minecraft:launchwrapper:1.12";
+    }
+
+    private static String buildMinimalOptifineJson(String versionId, String vanillaVersion, String tweakClass, String launchwrapperCoord) {
         return "{\n" +
                "  \"id\": \"" + versionId + "\",\n" +
                "  \"inheritsFrom\": \"" + vanillaVersion + "\",\n" +
@@ -364,14 +373,29 @@ public class OptifineManagerService {
                "  \"minecraftArguments\": \"--username ${auth_player_name} --version ${version_name} --gameDir ${game_directory} --assetsDir ${assets_root} --assetIndex ${assets_index_name} --uuid ${auth_uuid} --accessToken ${auth_access_token} --userType ${user_type} --tweakClass " + tweakClass + "\",\n" +
                "  \"mainClass\": \"net.minecraft.launchwrapper.Launch\",\n" +
                "  \"libraries\": [\n" +
-               "    {\"name\": \"net.minecraft:launchwrapper:1.12\", \"url\": \"https://libraries.minecraft.net/\"}\n" +
+               "    {\"name\": \"" + launchwrapperCoord + "\"}\n" +
                "  ]\n" +
                "}\n";
     }
 
-    private static void downloadFile(String urlStr, File target) throws Exception {
-        try (InputStream in = new URL(urlStr).openStream()) {
-            Files.copy(in, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    private static boolean isValidOptifineJson(File optiBaseJson, String expectedLaunchwrapperCoord) {
+        if (optiBaseJson == null || !optiBaseJson.exists()) return false;
+        try {
+            String existingJson = Files.readString(optiBaseJson.toPath(), StandardCharsets.UTF_8);
+            if (existingJson.contains("OptiFineForgeTweaker")) return false;
+            JsonObject obj = JsonParser.parseString(existingJson).getAsJsonObject();
+            if (!obj.has("mainClass")) return false;
+            String mainClass = obj.get("mainClass").getAsString();
+            if ("net.minecraft.launchwrapper.Launch".equals(mainClass) && !existingJson.contains(expectedLaunchwrapperCoord)) {
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
         }
+    }
+
+    private static void downloadFile(String urlStr, File target) throws Exception {
+        MojangDownloader.downloadFileVerified(urlStr, target, null);
     }
 }
