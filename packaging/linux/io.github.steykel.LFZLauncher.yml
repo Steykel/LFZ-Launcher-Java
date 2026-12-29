@@ -31,7 +31,7 @@ modules:
           mvn -o -Dmaven.repo.local="$(pwd)/maven-repo" -DskipTests clean package dependency:copy-dependencies -DoutputDirectory=/app/lib
           install -Dm644 target/lfz-launcher-java-1.0-SNAPSHOT.jar /app/lib/lfz-launcher-java-1.0-SNAPSHOT.jar
         else
-          install -Dm644 dist-lib/*.jar /app/lib/
+          cp -f dist-lib/*.jar /app/lib/
         fi
       - install -Dm755 packaging/linux/lfz-launcher.sh /app/bin/lfz-launcher
       - install -Dm644 packaging/linux/io.github.steykel.LFZLauncher.desktop /app/share/applications/io.github.steykel.LFZLauncher.desktop

@@ -107,19 +107,17 @@ jobs:
                       throw new AssertionError("Extracted Linux binary must be executable");
                   }
                   CountDownLatch fxReady = new CountDownLatch(1);
-                  Platform.startup(() -> {
-                      fxReady.countDown();
-                      Platform.exit();
-                  });
+                  Platform.startup(fxReady::countDown);
                   if (!fxReady.await(15, TimeUnit.SECONDS)) {
                       throw new AssertionError("JavaFX toolkit failed to initialize under Xvfb");
                   }
                   System.out.println("LinuxCiSmoke PASSED");
+                  System.exit(0);
               }
           }
           EOF
           javac --module-path target/dist-lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "target/dist-lib/*" -d /tmp /tmp/LinuxCiSmoke.java
-          xvfb-run -a java --module-path target/dist-lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "/tmp:target/dist-lib/*" LinuxCiSmoke
+          timeout 45s xvfb-run -a java -Dprism.order=sw --module-path target/dist-lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "/tmp:target/dist-lib/*" LinuxCiSmoke
 
       - name: Determine release version & prepare icon
         id: meta
