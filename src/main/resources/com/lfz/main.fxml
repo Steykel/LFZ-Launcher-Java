@@ -434,12 +434,17 @@
 
                     <ListView fx:id="apiModpacksList" VBox.vgrow="ALWAYS" styleClass="clean-list-view" />
 
+                    <HBox spacing="10" alignment="CENTER_LEFT">
+                        <Label text="Versión del modpack:" styleClass="field-label" minWidth="-Infinity" />
+                        <ComboBox fx:id="modpackVersionCombo" HBox.hgrow="ALWAYS" maxWidth="Infinity" styleClass="combo-box-dark" promptText="Selecciona un modpack de la lista" disable="true" />
+                    </HBox>
+
                     <ProgressBar fx:id="modpackProgressBar" maxWidth="Infinity" progress="0.0" visible="false" managed="false" />
 
                     <HBox spacing="12" alignment="CENTER_LEFT" styleClass="page-footer">
                         <Label fx:id="modpackProgressLabel" text="" HBox.hgrow="ALWAYS" maxWidth="360" style="-fx-text-fill: #9898a8; -fx-font-size: 12px;" />
                         <Button text="Cancelar" onAction="#closeModpackModal" styleClass="secondary-button" minWidth="-Infinity" />
-                        <Button fx:id="installModpackButton" text="Instalar modpack" onAction="#installSelectedModpack" styleClass="play-button-small" minWidth="-Infinity" />
+                        <Button fx:id="installModpackButton" text="Instalar modpack" onAction="#installSelectedModpack" styleClass="play-button-small" minWidth="-Infinity" disable="true" />
                     </HBox>
                 </VBox>
 
@@ -491,5 +496,7 @@
 
         </HBox>
     </VBox>
+
+    <Region fx:id="windowBorderOverlay" mouseTransparent="true" styleClass="window-border-overlay" />
 
 </StackPane>

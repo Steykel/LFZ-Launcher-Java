@@ -90,7 +90,9 @@ public class MinecraftLauncherService {
             }
             
             // Fix de PolyMC/Mojang para drivers antiguos de Intel en Windows
-            command.add("-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump");
+            if (System.getProperty("os.name", "").toLowerCase().contains("win")) {
+                command.add("-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump");
+            }
 
             // Fix crítico para LWJGL 2 (Minecraft 1.8) en drivers Intel HD/UHD modernos (Evita error 1282 al cambiar VSync)
             command.add("-Dorg.lwjgl.util.NoChecks=true");

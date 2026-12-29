@@ -13,6 +13,13 @@ public class FileManager {
      * Si no existe, lo crea automáticamente.
      */
     public static File getGameDirectory() {
+        String customDir = System.getenv("LFZ_GAME_DIR");
+        if (customDir != null && !customDir.isBlank()) {
+            File overrideDir = new File(customDir.trim());
+            if (!overrideDir.exists()) overrideDir.mkdirs();
+            return overrideDir;
+        }
+
         String userHome = System.getProperty("user.home");
         File gameDir;
         

@@ -1,4 +1,4 @@
-$appVersion = "1.3.24"
+$appVersion = "1.4.0"
 
 Write-Host "Verificando Pillow para conversion de imagen..."
 python -c "import PIL" 2>$null

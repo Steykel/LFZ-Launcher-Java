@@ -70,6 +70,7 @@ public class MainController {
     }
 
     @FXML private StackPane rootPane;
+    @FXML private Region windowBorderOverlay;
     @FXML private HBox titleBar;
     @FXML private Button maximizeBtn;
     @FXML private VBox homeView;
@@ -175,9 +176,11 @@ public class MainController {
     @FXML private ComboBox<String> searchModpackVersion;
     @FXML private TextField searchModpackField;
     @FXML private ListView<ModpackResult> apiModpacksList;
+    @FXML private ComboBox<ModpackManagerService.ModpackVersionOption> modpackVersionCombo;
     @FXML private Label modpackProgressLabel;
     @FXML private ProgressBar modpackProgressBar;
     @FXML private Button installModpackButton;
+    private final java.util.concurrent.atomic.AtomicLong modpackVersionsRequestSeq = new java.util.concurrent.atomic.AtomicLong(0);
 
     // Import Modpack fields
     @FXML private VBox importModpackView;
@@ -198,7 +201,7 @@ public class MainController {
     @FXML private Label currentVersionLabel;
     @FXML private Button updateButton;
 
-    public static final String CURRENT_VERSION = "1.3.24";
+    public static final String CURRENT_VERSION = "1.4.0";
     private String updateDownloadUrl = null;
 
     private Preferences prefs = Preferences.userNodeForPackage(MainController.class);
@@ -453,6 +456,10 @@ public class MainController {
                         setGraphic(hbox);
                     }
                 }
+            });
+
+            apiModpacksList.getSelectionModel().selectedItemProperty().addListener((obs, oldSel, newSel) -> {
+                loadSelectedModpackVersions(newSel);
             });
         }
 
@@ -1016,15 +1023,38 @@ public class MainController {
             if (!target.exists() && target.getName().indexOf('.') == -1) {
                 target.mkdirs();
             }
-            if (java.awt.Desktop.isDesktopSupported()) {
+            String os = System.getProperty("os.name", "").toLowerCase();
+            if (!os.contains("win") && !os.contains("mac")) {
+                new ProcessBuilder("xdg-open", target.getAbsolutePath()).start();
+                return;
+            }
+            if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
                 java.awt.Desktop.getDesktop().open(target);
-            } else {
+            } else if (os.contains("win")) {
                 new ProcessBuilder("explorer.exe", target.getAbsolutePath()).start();
+            } else {
+                new ProcessBuilder("open", target.getAbsolutePath()).start();
             }
         } catch (Exception e) {
             if (statusLabel != null) {
                 statusLabel.setText("No se pudo abrir: " + e.getMessage());
             }
+        }
+    }
+
+    private void openUrlInBrowser(String url) {
+        if (url == null || url.isBlank()) return;
+        try {
+            String os = System.getProperty("os.name", "").toLowerCase();
+            if (!os.contains("win") && !os.contains("mac")) {
+                new ProcessBuilder("xdg-open", url).start();
+                return;
+            }
+            if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+                java.awt.Desktop.getDesktop().browse(new java.net.URI(url));
+            }
+        } catch (Exception ex) {
+            System.err.println("No se pudo abrir el navegador: " + ex.getMessage());
         }
     }
 
@@ -1175,6 +1205,10 @@ public class MainController {
                 clip.setArcWidth(0);
                 clip.setArcHeight(0);
             }
+            if (windowBorderOverlay != null) {
+                windowBorderOverlay.setVisible(false);
+                windowBorderOverlay.setManaged(false);
+            }
         } else {
             stage.setX(restoreWindowX);
             stage.setY(restoreWindowY);
@@ -1185,6 +1219,10 @@ public class MainController {
             if (rootPane.getClip() instanceof javafx.scene.shape.Rectangle clip) {
                 clip.setArcWidth(24);
                 clip.setArcHeight(24);
+            }
+            if (windowBorderOverlay != null) {
+                windowBorderOverlay.setVisible(true);
+                windowBorderOverlay.setManaged(true);
             }
         }
         Platform.runLater(rootPane::requestLayout);
@@ -1481,13 +1519,7 @@ public class MainController {
                 javafx.scene.input.Clipboard.getSystemClipboard().setContent(content);
                 
                 // 2. Abrir el navegador automáticamente
-                try {
-                    if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-                        java.awt.Desktop.getDesktop().browse(new java.net.URI(info.url));
-                    }
-                } catch (Exception ex) {
-                    System.err.println("No se pudo abrir el navegador automáticamente.");
-                }
+                openUrlInBrowser(info.url);
 
                 // 3. Crear una ventana bonita (sin el diseño genérico)
                 Alert alert = new Alert(Alert.AlertType.NONE);
@@ -1512,11 +1544,7 @@ public class MainController {
                 
                 Button openBrowserBtn = new Button("¿No se abrió el navegador?");
                 openBrowserBtn.setStyle("-fx-background-color: transparent; -fx-text-fill: #00a4ef; -fx-cursor: hand; -fx-underline: true;");
-                openBrowserBtn.setOnAction(e -> {
-                    try {
-                        java.awt.Desktop.getDesktop().browse(new java.net.URI(info.url));
-                    } catch (Exception ex) {}
-                });
+                openBrowserBtn.setOnAction(e -> openUrlInBrowser(info.url));
                 
                 VBox vbox = new VBox(15, titleLabel, descLabel, codeField, openBrowserBtn);
                 vbox.setAlignment(Pos.CENTER);
@@ -2340,6 +2368,17 @@ public class MainController {
                 ? searchModpackField.getText().trim() : "";
         String version = searchModpackVersion != null ? searchModpackVersion.getValue() : null;
 
+        modpackVersionsRequestSeq.incrementAndGet();
+        if (modpackVersionCombo != null) {
+            modpackVersionCombo.getItems().clear();
+            modpackVersionCombo.setValue(null);
+            modpackVersionCombo.setPromptText("Selecciona un modpack de la lista");
+            modpackVersionCombo.setDisable(true);
+        }
+        if (installModpackButton != null) {
+            installModpackButton.setDisable(true);
+        }
+
         if (modpackProgressLabel != null) {
             modpackProgressLabel.setText(query.isEmpty() ? "Cargando populares..." : "Buscando...");
         }
@@ -2362,52 +2401,118 @@ public class MainController {
         }).start();
     }
 
+    private void loadSelectedModpackVersions(ModpackResult selected) {
+        long seq = modpackVersionsRequestSeq.incrementAndGet();
+        if (modpackVersionCombo == null) return;
+
+        modpackVersionCombo.getItems().clear();
+        modpackVersionCombo.setValue(null);
+
+        if (selected == null) {
+            modpackVersionCombo.setPromptText("Selecciona un modpack de la lista");
+            modpackVersionCombo.setDisable(true);
+            if (installModpackButton != null) installModpackButton.setDisable(true);
+            return;
+        }
+
+        String gameVersion = searchModpackVersion != null ? searchModpackVersion.getValue() : null;
+        modpackVersionCombo.setPromptText("Cargando versiones de " + selected.name + "...");
+        modpackVersionCombo.setDisable(true);
+        if (installModpackButton != null) installModpackButton.setDisable(true);
+
+        new Thread(() -> {
+            try {
+                List<ModpackManagerService.ModpackVersionOption> versions =
+                    ModpackManagerService.fetchModpackVersions(selected.id, gameVersion);
+                Platform.runLater(() -> {
+                    ModpackResult current = apiModpacksList != null
+                        ? apiModpacksList.getSelectionModel().getSelectedItem() : null;
+                    if (modpackVersionsRequestSeq.get() != seq || current == null || !selected.id.equals(current.id)) {
+                        return;
+                    }
+                    modpackVersionCombo.getItems().setAll(versions);
+                    if (versions.isEmpty()) {
+                        modpackVersionCombo.setPromptText("Sin versiones compatibles para "
+                            + (gameVersion != null ? gameVersion : "esta selección"));
+                        modpackVersionCombo.setDisable(true);
+                        if (installModpackButton != null) installModpackButton.setDisable(true);
+                    } else {
+                        // Seleccionar por defecto la última versión publicada para la versión elegida
+                        modpackVersionCombo.getSelectionModel().selectFirst();
+                        modpackVersionCombo.setDisable(false);
+                        if (installModpackButton != null) installModpackButton.setDisable(false);
+                    }
+                });
+            } catch (Exception e) {
+                Platform.runLater(() -> {
+                    if (modpackVersionsRequestSeq.get() != seq) return;
+                    modpackVersionCombo.setPromptText("Error cargando versiones");
+                    modpackVersionCombo.setDisable(true);
+                    if (installModpackButton != null) installModpackButton.setDisable(false);
+                });
+            }
+        }, "modpack-versions-fetch").start();
+    }
+
     @FXML
     public void installSelectedModpack() {
         ModpackResult selected = apiModpacksList.getSelectionModel().getSelectedItem();
         if (selected == null) return;
 
+        ModpackManagerService.ModpackVersionOption chosenVersion =
+            modpackVersionCombo != null ? modpackVersionCombo.getValue() : null;
+
         installModpackButton.setDisable(true);
+        if (modpackVersionCombo != null) modpackVersionCombo.setDisable(true);
         modpackProgressBar.setVisible(true);
         modpackProgressBar.setManaged(true);
         modpackProgressBar.setProgress(-1); // Indeterminate initially
         
         String version = searchModpackVersion != null ? searchModpackVersion.getValue() : null;
 
-        ModpackManagerService.installModpack(selected.id, selected.name, version, selected.iconUrl,
-            (progressMsg) -> Platform.runLater(() -> {
-                modpackProgressLabel.setText(progressMsg);
-                // Approximate progress logic for UI
-                if (progressMsg.contains("Descargando mod ")) {
-                    try {
-                        String[] parts = progressMsg.replace("Descargando mod ", "").replace("...", "").split(" de ");
-                        double current = Double.parseDouble(parts[0]);
-                        double total = Double.parseDouble(parts[1]);
-                        modpackProgressBar.setProgress(current / total);
-                    } catch (Exception ignore) {}
-                } else if (progressMsg.contains("Extrayendo configuraciones")) {
-                    modpackProgressBar.setProgress(0.95);
-                } else if (progressMsg.contains("instalado correctamente")) {
-                    modpackProgressBar.setProgress(1.0);
-                }
-            }),
-            (safeName) -> Platform.runLater(() -> {
-                installModpackButton.setDisable(false);
-                modpackProgressBar.setVisible(false);
-                modpackProgressBar.setManaged(false);
-                closeModpackModal();
-                prefs.put("lastInstance", safeName);
-                loadInstances(); // Reload instances combo box
-            }),
-            (e) -> Platform.runLater(() -> {
-                modpackProgressLabel.setText("Error: " + e.getMessage());
-                installModpackButton.setDisable(false);
-                modpackProgressBar.setVisible(false);
-                modpackProgressBar.setManaged(false);
+        java.util.function.Consumer<String> onProg = (progressMsg) -> Platform.runLater(() -> {
+            modpackProgressLabel.setText(progressMsg);
+            if (progressMsg.contains("Descargando mod ")) {
+                try {
+                    String[] parts = progressMsg.replace("Descargando mod ", "").replace("...", "").split(" de ");
+                    double current = Double.parseDouble(parts[0]);
+                    double total = Double.parseDouble(parts[1]);
+                    modpackProgressBar.setProgress(current / total);
+                } catch (Exception ignore) {}
+            } else if (progressMsg.contains("Extrayendo configuraciones")) {
+                modpackProgressBar.setProgress(0.95);
+            } else if (progressMsg.contains("instalado correctamente")) {
+                modpackProgressBar.setProgress(1.0);
+            }
+        });
+        java.util.function.Consumer<String> onDone = (safeName) -> Platform.runLater(() -> {
+            installModpackButton.setDisable(false);
+            if (modpackVersionCombo != null && !modpackVersionCombo.getItems().isEmpty()) {
+                modpackVersionCombo.setDisable(false);
+            }
+            modpackProgressBar.setVisible(false);
+            modpackProgressBar.setManaged(false);
+            closeModpackModal();
+            prefs.put("lastInstance", safeName);
+            loadInstances(); // Reload instances combo box
+        });
+        java.util.function.Consumer<Exception> onErr = (e) -> Platform.runLater(() -> {
+            modpackProgressLabel.setText("Error: " + e.getMessage());
+            installModpackButton.setDisable(false);
+            if (modpackVersionCombo != null && !modpackVersionCombo.getItems().isEmpty()) {
+                modpackVersionCombo.setDisable(false);
+            }
+            modpackProgressBar.setVisible(false);
+            modpackProgressBar.setManaged(false);
+        });
 
-    
-            })
-        );
+        if (chosenVersion != null) {
+            ModpackManagerService.installModpackVersion(selected.id, selected.name, chosenVersion, selected.iconUrl,
+                onProg, onDone, onErr);
+        } else {
+            ModpackManagerService.installModpack(selected.id, selected.name, version, selected.iconUrl,
+                onProg, onDone, onErr);
+        }
     }
 
     public void onDedicatedGpuChanged() {
@@ -2508,7 +2613,7 @@ public class MainController {
         if (bgImage != null && rootPane != null) {
             BackgroundSize bgSize = new BackgroundSize(1.0, 1.0, true, true, false, true);
             javafx.scene.layout.BackgroundFill darkFill = new javafx.scene.layout.BackgroundFill(
-                Color.web("#080810"), new javafx.scene.layout.CornerRadii(12), javafx.geometry.Insets.EMPTY);
+                Color.web("#080810"), javafx.scene.layout.CornerRadii.EMPTY, javafx.geometry.Insets.EMPTY);
             rootPane.setBackground(new Background(
                 java.util.List.of(darkFill),
                 java.util.List.of(new BackgroundImage(
@@ -2601,6 +2706,20 @@ public class MainController {
                     );
                     com.lfz.services.UninstallerService.clearPreferences();
 
+                    boolean isWin = System.getProperty("os.name", "").toLowerCase().contains("win");
+                    if (!isWin) {
+                        Platform.runLater(() -> {
+                            statusLabel.setText("¡Datos locales eliminados!");
+                            progressBar.setProgress(1.0);
+                            Alert infoAlert = new Alert(Alert.AlertType.INFORMATION,
+                                com.lfz.services.UninstallerService.getLinuxUninstallHint());
+                            styleAlert(infoAlert);
+                            infoAlert.showAndWait();
+                            progressStage.close();
+                        });
+                        return;
+                    }
+
                     Platform.runLater(() -> {
                         statusLabel.setText("¡Borrado completo! Iniciando desinstalador de Windows...");
                         progressBar.setProgress(1.0);
@@ -2637,11 +2756,7 @@ public class MainController {
     @FXML
     public void openUpdateLink() {
         String targetUrl = updateDownloadUrl != null ? updateDownloadUrl : "https://lfz-launcher.online/";
-        try {
-            java.awt.Desktop.getDesktop().browse(new java.net.URI(targetUrl));
-        } catch (Exception e) {
-            System.err.println("No se pudo abrir el enlace de actualización: " + e.getMessage());
-        }
+        openUrlInBrowser(targetUrl);
     }
 
     // ─── Shader Panel ─────────────────────────────────────────────────────────

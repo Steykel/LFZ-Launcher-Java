@@ -1,0 +1,55 @@
+app-id: io.github.steykel.LFZLauncher
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.openjdk21
+command: lfz-launcher
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/app/com.discordapp.Discord
+  - --persist=.lfzlauncher
+  - --env=GTK_USE_PORTAL=1
+modules:
+  - name: lfz-launcher
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/openjdk21/bin
+      env:
+        JAVA_HOME: /usr/lib/sdk/openjdk21/jvm/openjdk-21
+    build-commands:
+      - mkdir -p /app/bin /app/lib /app/jre /app/share/applications /app/share/metainfo /app/share/icons/hicolor/256x256/apps
+      - /usr/lib/sdk/openjdk21/install.sh || cp -a /usr/lib/sdk/openjdk21/jvm/openjdk-21/* /app/jre/
+      - |
+        if [ -f maven-sources.json ] || [ -d maven-repo ]; then
+          mvn -o -Dmaven.repo.local="$(pwd)/maven-repo" -DskipTests clean package dependency:copy-dependencies -DoutputDirectory=/app/lib
+          install -Dm644 target/lfz-launcher-java-1.0-SNAPSHOT.jar /app/lib/lfz-launcher-java-1.0-SNAPSHOT.jar
+        else
+          install -Dm644 dist-lib/*.jar /app/lib/
+        fi
+      - install -Dm755 packaging/linux/lfz-launcher.sh /app/bin/lfz-launcher
+      - install -Dm644 packaging/linux/io.github.steykel.LFZLauncher.desktop /app/share/applications/io.github.steykel.LFZLauncher.desktop
+      - install -Dm644 packaging/linux/io.github.steykel.LFZLauncher.metainfo.xml /app/share/metainfo/io.github.steykel.LFZLauncher.metainfo.xml
+      - install -Dm644 packaging/linux/lfz-launcher-256.png /app/share/icons/hicolor/256x256/apps/io.github.steykel.LFZLauncher.png || install -Dm644 src/main/resources/com/lfz/images/logolauncher.png /app/share/icons/hicolor/256x256/apps/io.github.steykel.LFZLauncher.png
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .agents
+          - _local_tests
+          - logs
+          - target
+          - installer-output
+          - installer-output-v1.3.23
+          - installer-output-v1.3.24
+          - patch_src
+          - patch_work
+          - temp_optifine
+      - maven-sources.json

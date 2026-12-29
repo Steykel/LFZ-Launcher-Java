@@ -22,10 +22,10 @@ public class Main extends Application {
         Parent root = loader.load();
 
         Rectangle2D visualBounds = Screen.getPrimary().getVisualBounds();
-        double minW = Math.min(900, visualBounds.getWidth() * 0.94);
-        double minH = Math.min(580, visualBounds.getHeight() * 0.92);
-        double initW = Math.max(minW, Math.min(1060, visualBounds.getWidth() * 0.88));
-        double initH = Math.max(minH, Math.min(660, visualBounds.getHeight() * 0.88));
+        double minW = Math.round(Math.min(900, visualBounds.getWidth() * 0.94));
+        double minH = Math.round(Math.min(580, visualBounds.getHeight() * 0.92));
+        double initW = Math.round(Math.max(minW, Math.min(1060, visualBounds.getWidth() * 0.88)));
+        double initH = Math.round(Math.max(minH, Math.min(660, visualBounds.getHeight() * 0.88)));
 
         stage.initStyle(StageStyle.TRANSPARENT);
         Scene scene = new Scene(root, initW, initH);
@@ -43,8 +43,8 @@ public class Main extends Application {
         root.setClip(clip);
 
         stage.setTitle("LFZ Launcher (Java Edition)");
-        stage.setX(visualBounds.getMinX() + (visualBounds.getWidth() - initW) / 2.0);
-        stage.setY(visualBounds.getMinY() + (visualBounds.getHeight() - initH) / 2.0);
+        stage.setX(Math.round(visualBounds.getMinX() + (visualBounds.getWidth() - initW) / 2.0));
+        stage.setY(Math.round(visualBounds.getMinY() + (visualBounds.getHeight() - initH) / 2.0));
 
         // Re-medir fuentes y píldoras al mover la ventana entre monitores con distinto escalado DPI
         stage.renderScaleXProperty().addListener((obs, o, n) -> Platform.runLater(root::requestLayout));

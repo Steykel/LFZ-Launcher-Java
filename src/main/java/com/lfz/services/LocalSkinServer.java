@@ -141,7 +141,7 @@ public class LocalSkinServer {
         JsonObject meta = new JsonObject();
         meta.addProperty("serverName", "LFZ Local Skins");
         meta.addProperty("implementationName", "LFZ-Yggdrasil");
-        meta.addProperty("implementationVersion", "1.3.24");
+        meta.addProperty("implementationVersion", "1.4.0");
         meta.addProperty("feature.non_email_login", true);
 
         JsonArray domains = new JsonArray();

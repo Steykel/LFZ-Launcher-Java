@@ -27,7 +27,7 @@ import java.util.prefs.Preferences;
 public class AuthlibInjectorService {
 
     private static final String LATEST_METADATA_URL = "https://authlib-injector.yushi.moe/artifact/latest.json";
-    private static final String USER_AGENT = "LFZ-Launcher/1.3.24";
+    private static final String USER_AGENT = "LFZ-Launcher/1.4.0";
     private static final Preferences SKIN_PREFS = Preferences.userNodeForPackage(AuthlibInjectorService.class);
     private static final String PREF_SKIN_SLIM = "localSkinSlim";
 

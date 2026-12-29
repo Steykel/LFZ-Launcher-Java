@@ -18,4 +18,6 @@ restore.py
 head_*.java
 _local_tests/
 *.class
+__pycache__/
+*.pyc
 

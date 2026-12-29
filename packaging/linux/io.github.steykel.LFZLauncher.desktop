@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=LFZ Launcher
+GenericName=Minecraft Launcher
+Comment=Launcher de Minecraft Java Edition con soporte para Fabric, OptiFine, Forge, NeoForge y Modpacks
+Exec=lfz-launcher
+Icon=io.github.steykel.LFZLauncher
+Categories=Game;
+Keywords=minecraft;launcher;modpacks;fabric;forge;
+StartupNotify=true
+StartupWMClass=com.lfz.Launcher
+Terminal=false

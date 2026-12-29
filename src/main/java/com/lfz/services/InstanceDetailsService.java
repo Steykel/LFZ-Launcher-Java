@@ -32,7 +32,7 @@ import java.util.function.Consumer;
  */
 public class InstanceDetailsService {
 
-    private static final String USER_AGENT = "LFZ-Launcher/1.3.24";
+    private static final String USER_AGENT = "LFZ-Launcher/1.4.0";
     private static final String STEVE_UUID = "8667ba71b85a4004af54457a9734eed7";
     private static final Map<String, Image> SKIN_BUST_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Image> AVATAR_CACHE = new ConcurrentHashMap<>();

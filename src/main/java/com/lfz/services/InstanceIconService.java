@@ -36,7 +36,7 @@ import java.util.zip.ZipFile;
  */
 public class InstanceIconService {
 
-    private static final String USER_AGENT = "LFZ-Launcher/1.3.24";
+    private static final String USER_AGENT = "LFZ-Launcher/1.4.0";
     private static final Map<String, Image> MEMORY_CACHE = new ConcurrentHashMap<>();
     private static final Set<String> AUTO_FETCH_ATTEMPTED = ConcurrentHashMap.newKeySet();
 

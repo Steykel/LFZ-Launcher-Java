@@ -207,4 +207,20 @@ public class UninstallerService {
             return false;
         }
     }
+
+    /**
+     * Devuelve instrucciones claras para desinstalar el paquete del sistema en Linux según el formato usado.
+     */
+    public static String getLinuxUninstallHint() {
+        if (System.getenv("APPIMAGE") != null && !System.getenv("APPIMAGE").isBlank()) {
+            return "Se borraron los datos locales (~/.lfzlauncher). Para quitar la aplicación por completo, elimina el archivo .AppImage descargado.";
+        }
+        if (new File("/.flatpak-info").exists()) {
+            return "Se borraron los datos locales. Para desinstalar el paquete Flatpak ejecuta:\nflatpak uninstall io.github.steykel.LFZLauncher";
+        }
+        if (new File("/etc/fedora-release").exists() || new File("/etc/redhat-release").exists()) {
+            return "Se borraron los datos locales (~/.lfzlauncher). Para desinstalar el paquete RPM ejecuta:\nsudo dnf remove lfz-launcher";
+        }
+        return "Se borraron los datos locales (~/.lfzlauncher). Si instalaste un paquete .deb/.rpm, desinstálalo con tu gestor (sudo apt remove lfz-launcher o sudo dnf remove lfz-launcher).";
+    }
 }

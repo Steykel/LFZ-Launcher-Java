@@ -25,7 +25,7 @@ import java.util.zip.ZipInputStream;
 public class ModpackManagerService {
 
     private static final String BASE_URL = "https://api.modrinth.com/v2";
-    private static final String USER_AGENT = "LFZ-Launcher/1.3.24";
+    private static final String USER_AGENT = "LFZ-Launcher/1.4.0";
 
     public enum ModpackFormat {
         MRPACK,
@@ -54,6 +54,60 @@ public class ModpackManagerService {
         @Override
         public String toString() {
             return name;
+        }
+    }
+
+    public static class ModpackVersionOption {
+        public String versionId;
+        public String versionNumber;
+        public String name;
+        public String versionType;
+        public String datePublished;
+        public List<String> loaders = new ArrayList<>();
+        public List<String> gameVersions = new ArrayList<>();
+        public String downloadUrl;
+
+        private static String formatLoaderName(String raw) {
+            if (raw == null) return "";
+            return switch (raw.toLowerCase()) {
+                case "fabric" -> "Fabric";
+                case "neoforge" -> "NeoForge";
+                case "forge" -> "Forge";
+                case "quilt" -> "Quilt";
+                case "vanilla", "minecraft" -> "Vanilla";
+                default -> raw.substring(0, 1).toUpperCase() + raw.substring(1);
+            };
+        }
+
+        private static String formatReleaseType(String raw) {
+            if (raw == null || raw.isBlank()) return "Release";
+            return switch (raw.toLowerCase()) {
+                case "alpha" -> "Alpha";
+                case "beta" -> "Beta";
+                default -> "Release";
+            };
+        }
+
+        @Override
+        public String toString() {
+            String ver = (versionNumber != null && !versionNumber.isBlank())
+                ? versionNumber : (name != null ? name : versionId);
+            StringBuilder sb = new StringBuilder(ver != null ? ver : "?");
+            if (!loaders.isEmpty()) {
+                List<String> niceLoaders = new ArrayList<>();
+                for (String l : loaders) niceLoaders.add(formatLoaderName(l));
+                sb.append("  •  ").append(String.join("/", niceLoaders));
+            }
+            if (!gameVersions.isEmpty()) {
+                String primaryMc = gameVersions.get(0);
+                sb.append(" (").append(primaryMc);
+                if (gameVersions.size() > 1) {
+                    sb.append(" +").append(gameVersions.size() - 1);
+                }
+                sb.append(")");
+            }
+            sb.append("  —  [").append(formatReleaseType(versionType)).append("]");
+            return sb.toString();
         }
     }
 
@@ -296,99 +350,201 @@ public class ModpackManagerService {
         }, "modpack-import").start();
     }
 
+    public static List<ModpackVersionOption> fetchModpackVersions(String projectId, String gameVersion) throws Exception {
+        if (projectId == null || projectId.isBlank()) {
+            return new ArrayList<>();
+        }
+        String urlString = BASE_URL + "/project/" + URLEncoder.encode(projectId, StandardCharsets.UTF_8) + "/version";
+        if (gameVersion != null && !gameVersion.isBlank()) {
+            String encodedVersion = URLEncoder.encode("[\"" + gameVersion.trim() + "\"]", StandardCharsets.UTF_8);
+            urlString += "?game_versions=" + encodedVersion;
+        }
+        HttpURLConnection conn = openGet(urlString);
+        try {
+            if (conn.getResponseCode() != 200) {
+                throw new Exception("No se encontraron versiones para el modpack (HTTP " + conn.getResponseCode() + ").");
+            }
+            try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                return parseModpackVersionsJson(JsonParser.parseReader(reader).getAsJsonArray());
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    public static List<ModpackVersionOption> parseModpackVersionsJson(String jsonBody) {
+        if (jsonBody == null || jsonBody.isBlank()) return new ArrayList<>();
+        return parseModpackVersionsJson(JsonParser.parseString(jsonBody).getAsJsonArray());
+    }
+
+    private static List<ModpackVersionOption> parseModpackVersionsJson(JsonArray versions) {
+        List<ModpackVersionOption> list = new ArrayList<>();
+        if (versions == null) return list;
+
+        for (JsonElement el : versions) {
+            if (!el.isJsonObject()) continue;
+            JsonObject vObj = el.getAsJsonObject();
+
+            String downloadUrl = extractMrpackDownloadUrl(vObj);
+            if (downloadUrl == null) continue;
+
+            ModpackVersionOption opt = new ModpackVersionOption();
+            opt.versionId = vObj.has("id") && !vObj.get("id").isJsonNull() ? vObj.get("id").getAsString() : "";
+            opt.versionNumber = vObj.has("version_number") && !vObj.get("version_number").isJsonNull()
+                ? vObj.get("version_number").getAsString() : "";
+            opt.name = vObj.has("name") && !vObj.get("name").isJsonNull() ? vObj.get("name").getAsString() : "";
+            opt.versionType = vObj.has("version_type") && !vObj.get("version_type").isJsonNull()
+                ? vObj.get("version_type").getAsString() : "release";
+            opt.datePublished = vObj.has("date_published") && !vObj.get("date_published").isJsonNull()
+                ? vObj.get("date_published").getAsString() : "";
+            opt.downloadUrl = downloadUrl;
+
+            if (vObj.has("loaders") && vObj.get("loaders").isJsonArray()) {
+                for (JsonElement lEl : vObj.getAsJsonArray("loaders")) {
+                    if (!lEl.isJsonNull()) opt.loaders.add(lEl.getAsString().toLowerCase());
+                }
+            }
+            if (vObj.has("game_versions") && vObj.get("game_versions").isJsonArray()) {
+                for (JsonElement gvEl : vObj.getAsJsonArray("game_versions")) {
+                    if (!gvEl.isJsonNull()) opt.gameVersions.add(gvEl.getAsString());
+                }
+            }
+            list.add(opt);
+        }
+
+        // Ordenar de la más reciente a la más antigua (ISO-8601 ordena lexicográficamente)
+        list.sort(java.util.Comparator.comparing(
+            (ModpackVersionOption v) -> v.datePublished != null ? v.datePublished : ""
+        ).reversed());
+        return list;
+    }
+
+    private static String extractMrpackDownloadUrl(JsonObject versionObj) {
+        if (versionObj == null || !versionObj.has("files") || !versionObj.get("files").isJsonArray()) {
+            return null;
+        }
+        JsonArray files = versionObj.getAsJsonArray("files");
+        String firstMrpack = null;
+        String primaryUrl = null;
+        String fallbackUrl = null;
+        for (JsonElement fEl : files) {
+            if (!fEl.isJsonObject()) continue;
+            JsonObject fObj = fEl.getAsJsonObject();
+            String url = fObj.has("url") && !fObj.get("url").isJsonNull() ? fObj.get("url").getAsString() : null;
+            if (url == null || url.isBlank()) continue;
+            String fname = fObj.has("filename") && !fObj.get("filename").isJsonNull()
+                ? fObj.get("filename").getAsString().toLowerCase() : "";
+            boolean isPrimary = fObj.has("primary") && !fObj.get("primary").isJsonNull()
+                && fObj.get("primary").getAsBoolean();
+            boolean isMrpack = fname.endsWith(".mrpack");
+            if (isPrimary && isMrpack) return url;
+            if (isMrpack && firstMrpack == null) firstMrpack = url;
+            if (isPrimary && primaryUrl == null) primaryUrl = url;
+            if (fallbackUrl == null) fallbackUrl = url;
+        }
+        if (firstMrpack != null) return firstMrpack;
+        return primaryUrl != null ? primaryUrl : fallbackUrl;
+    }
+
     public static void installModpack(String projectId, String projectName, String version, Consumer<String> onProgress, Consumer<String> onComplete, Consumer<Exception> onError) {
         installModpack(projectId, projectName, version, null, onProgress, onComplete, onError);
     }
 
     public static void installModpack(String projectId, String projectName, String version, String iconUrl, Consumer<String> onProgress, Consumer<String> onComplete, Consumer<Exception> onError) {
+        installModpackInternal(projectId, projectName, version, null, iconUrl, onProgress, onComplete, onError);
+    }
+
+    public static void installModpackVersion(String projectId, String projectName, ModpackVersionOption chosenVersion,
+            String iconUrl, Consumer<String> onProgress, Consumer<String> onComplete, Consumer<Exception> onError) {
+        installModpackInternal(projectId, projectName, null, chosenVersion, iconUrl, onProgress, onComplete, onError);
+    }
+
+    private static void installModpackInternal(String projectId, String projectName, String gameVersion,
+            ModpackVersionOption preselectedVersion, String iconUrl,
+            Consumer<String> onProgress, Consumer<String> onComplete, Consumer<Exception> onError) {
         new Thread(() -> {
             File tempMrpack = null;
             File createdInstanceDir = null;
             boolean registeredInstance = false;
             try {
-                onProgress.accept("Obteniendo versiones del modpack...");
-                
-                String urlString = BASE_URL + "/project/" + projectId + "/version";
-                if (version != null && !version.isEmpty()) {
-                    String encodedVersion = URLEncoder.encode("[\"" + version + "\"]", StandardCharsets.UTF_8);
-                    urlString += "?game_versions=" + encodedVersion;
-                }
-                
-                JsonArray versions;
-                HttpURLConnection conn = openGet(urlString);
-                try {
-                    if (conn.getResponseCode() != 200) {
-                        throw new Exception("No se encontraron versiones para el modpack.");
-                    }
-                    try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
-                        versions = JsonParser.parseReader(reader).getAsJsonArray();
-                    }
-                } finally {
-                    conn.disconnect();
-                }
+                String downloadUrl;
+                if (preselectedVersion != null && preselectedVersion.downloadUrl != null && !preselectedVersion.downloadUrl.isBlank()) {
+                    downloadUrl = preselectedVersion.downloadUrl;
+                } else {
+                    if (onProgress != null) onProgress.accept("Obteniendo versiones del modpack...");
 
-                if (versions.size() == 0) {
-                    throw new Exception("El modpack no tiene versiones publicadas para esta versión del juego.");
-                }
+                    String urlString = BASE_URL + "/project/" + projectId + "/version";
+                    if (gameVersion != null && !gameVersion.isEmpty()) {
+                        String encodedVersion = URLEncoder.encode("[\"" + gameVersion + "\"]", StandardCharsets.UTF_8);
+                        urlString += "?game_versions=" + encodedVersion;
+                    }
 
-                java.util.Map<String, JsonObject> loaderVersions = new java.util.HashMap<>();
-                for (JsonElement el : versions) {
-                    JsonObject vObj = el.getAsJsonObject();
-                    if (vObj.has("loaders")) {
-                        JsonArray loaders = vObj.getAsJsonArray("loaders");
-                        for (JsonElement lEl : loaders) {
-                            String loaderName = lEl.getAsString().toLowerCase();
-                            if (!loaderVersions.containsKey(loaderName)) {
-                                loaderVersions.put(loaderName, vObj);
+                    JsonArray versions;
+                    HttpURLConnection conn = openGet(urlString);
+                    try {
+                        if (conn.getResponseCode() != 200) {
+                            throw new Exception("No se encontraron versiones para el modpack.");
+                        }
+                        try (InputStreamReader reader = new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8)) {
+                            versions = JsonParser.parseReader(reader).getAsJsonArray();
+                        }
+                    } finally {
+                        conn.disconnect();
+                    }
+
+                    if (versions.size() == 0) {
+                        throw new Exception("El modpack no tiene versiones publicadas para esta versión del juego.");
+                    }
+
+                    java.util.Map<String, JsonObject> loaderVersions = new java.util.HashMap<>();
+                    for (JsonElement el : versions) {
+                        JsonObject vObj = el.getAsJsonObject();
+                        if (vObj.has("loaders")) {
+                            JsonArray loaders = vObj.getAsJsonArray("loaders");
+                            for (JsonElement lEl : loaders) {
+                                String loaderName = lEl.getAsString().toLowerCase();
+                                if (!loaderVersions.containsKey(loaderName)) {
+                                    loaderVersions.put(loaderName, vObj);
+                                }
                             }
                         }
                     }
+
+                    JsonObject selectedVersion;
+                    if (loaderVersions.isEmpty()) {
+                        selectedVersion = versions.get(0).getAsJsonObject();
+                    } else if (loaderVersions.size() == 1) {
+                        selectedVersion = loaderVersions.values().iterator().next();
+                    } else {
+                        java.util.List<String> options = new ArrayList<>(loaderVersions.keySet());
+                        java.util.concurrent.CompletableFuture<String> future = new java.util.concurrent.CompletableFuture<>();
+
+                        javafx.application.Platform.runLater(() -> {
+                            javafx.scene.control.ChoiceDialog<String> dialog = new javafx.scene.control.ChoiceDialog<>(options.get(0), options);
+                            dialog.setTitle("Elegir Cargador");
+                            dialog.setHeaderText("Este modpack soporta múltiples cargadores.");
+                            dialog.setContentText("Por favor elige el cargador a instalar:");
+                            dialog.getDialogPane().setStyle("-fx-background-color: #202028; -fx-text-fill: white;");
+                            dialog.getDialogPane().lookupAll(".label").forEach(n -> n.setStyle("-fx-text-fill: white;"));
+                            java.util.Optional<String> result = dialog.showAndWait();
+                            future.complete(result.orElse(null));
+                        });
+
+                        String chosenLoader = future.get();
+                        if (chosenLoader == null) {
+                            throw new Exception("Instalación cancelada por el usuario.");
+                        }
+                        selectedVersion = loaderVersions.get(chosenLoader);
+                    }
+
+                    downloadUrl = extractMrpackDownloadUrl(selectedVersion);
                 }
 
-                JsonObject selectedVersion;
-                if (loaderVersions.isEmpty()) {
-                    selectedVersion = versions.get(0).getAsJsonObject();
-                } else if (loaderVersions.size() == 1) {
-                    selectedVersion = loaderVersions.values().iterator().next();
-                } else {
-                    java.util.List<String> options = new ArrayList<>(loaderVersions.keySet());
-                    java.util.concurrent.CompletableFuture<String> future = new java.util.concurrent.CompletableFuture<>();
-                    
-                    javafx.application.Platform.runLater(() -> {
-                        javafx.scene.control.ChoiceDialog<String> dialog = new javafx.scene.control.ChoiceDialog<>(options.get(0), options);
-                        dialog.setTitle("Elegir Cargador");
-                        dialog.setHeaderText("Este modpack soporta múltiples cargadores.");
-                        dialog.setContentText("Por favor elige el cargador a instalar:");
-                        dialog.getDialogPane().setStyle("-fx-background-color: #202028; -fx-text-fill: white;");
-                        dialog.getDialogPane().lookupAll(".label").forEach(n -> n.setStyle("-fx-text-fill: white;"));
-                        java.util.Optional<String> result = dialog.showAndWait();
-                        future.complete(result.orElse(null));
-                    });
-                    
-                    String chosenLoader = future.get();
-                    if (chosenLoader == null) {
-                        throw new Exception("Instalación cancelada por el usuario.");
-                    }
-                    selectedVersion = loaderVersions.get(chosenLoader);
-                }
-
-                JsonArray files = selectedVersion.getAsJsonArray("files");
-                String downloadUrl = null;
-                for (JsonElement fEl : files) {
-                    JsonObject fObj = fEl.getAsJsonObject();
-                    if (fObj.has("primary") && fObj.get("primary").getAsBoolean()) {
-                        downloadUrl = fObj.get("url").getAsString();
-                        break;
-                    }
-                }
-                if (downloadUrl == null && files.size() > 0) {
-                    downloadUrl = files.get(0).getAsJsonObject().get("url").getAsString();
-                }
                 if (downloadUrl == null) {
                     throw new Exception("No se encontró el archivo .mrpack");
                 }
 
-                onProgress.accept("Descargando .mrpack...");
+                if (onProgress != null) onProgress.accept("Descargando .mrpack...");
                 tempMrpack = File.createTempFile("modpack-", ".mrpack");
                 downloadFile(downloadUrl, tempMrpack, null);
 
@@ -426,9 +582,9 @@ public class ModpackManagerService {
                 }
                 registeredInstance = true;
 
-                onProgress.accept("¡Modpack instalado correctamente!");
+                if (onProgress != null) onProgress.accept("¡Modpack instalado correctamente!");
                 Thread.sleep(1000);
-                
+
                 if (onComplete != null) {
                     onComplete.accept(safeName);
                 }

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.steykel.LFZLauncher</id>
+  <name>LFZ Launcher</name>
+  <summary>Launcher para Minecraft Java Edition con gestión aislada de instancias y modpacks</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.steykel">
+    <name>Steykel</name>
+  </developer>
+  <description>
+    <p>
+      LFZ Launcher es un lanzador para Minecraft: Java Edition desarrollado en JavaFX que aisla cada instancia
+      con su propia configuración de memoria RAM, carpeta de mods, shaders y versión de Java requerida.
+    </p>
+    <ul>
+      <li>Compatibilidad integrada con Vanilla, Fabric, OptiFine, Forge y NeoForge.</li>
+      <li>Descarga automática y aislada de entornos Eclipse Temurin (Java 8, 16, 17, 21 y 25).</li>
+      <li>Explorador de modpacks de Modrinth e importación de archivos locales .mrpack y ZIP de Prism/MultiMC.</li>
+      <li>Soporte oficial de inicio de sesión Microsoft y descarga de skins y fondos personalizados.</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.steykel.LFZLauncher.desktop</launchable>
+  <url type="homepage">https://lfz-launcher.online</url>
+  <url type="bugtracker">https://github.com/Steykel/LFZ-Launcher-Java/issues</url>
+  <url type="vcs-browser">https://github.com/Steykel/LFZ-Launcher-Java</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Vista principal de LFZ Launcher</caption>
+      <image>https://lfz-launcher.online/assets/images/launcher.png</image>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="1.4.0" date="2026-12-28">
+      <description>
+        <p>Soporte multiplataforma inicial para Linux (AppImage, DEB, RPM y Flatpak), extracción automática de Java en tar.gz y detección de GPU dedicada.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1" />
+</component>

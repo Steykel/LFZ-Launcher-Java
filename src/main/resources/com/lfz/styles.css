@@ -9,15 +9,21 @@
     -fx-background-size: cover;
     -fx-background-position: center center;
     -fx-background-repeat: no-repeat;
-    -fx-background-radius: 12px;
-    -fx-border-color: rgba(255, 255, 255, 0.10);
-    -fx-border-width: 1px;
-    -fx-border-radius: 12px;
+    -fx-background-radius: 0;
+    -fx-border-width: 0;
+    -fx-padding: 0;
     -fx-font-family: 'Segoe UI', 'Arial', sans-serif;
 }
 
+.window-border-overlay {
+    -fx-background-color: transparent;
+    -fx-border-color: #1f1f28;
+    -fx-border-width: 1px;
+    -fx-border-radius: 12px;
+}
+
 .window-titlebar {
-    -fx-background-color: rgba(11, 11, 15, 0.96);
+    -fx-background-color: #0b0b0f;
     -fx-border-color: transparent transparent rgba(255, 255, 255, 0.06) transparent;
     -fx-border-width: 0 0 1px 0;
     -fx-padding: 0 8px 0 14px;
@@ -50,7 +56,7 @@
 
 /* ---------- SIDEBAR & NAVIGATION ---------- */
 .sidebar {
-    -fx-background-color: rgba(12, 12, 16, 0.96);
+    -fx-background-color: #0c0c10;
     -fx-border-color: transparent rgba(255, 255, 255, 0.06) transparent transparent;
     -fx-border-width: 0 1px 0 0;
 }
