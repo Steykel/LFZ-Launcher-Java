@@ -1,4 +1,4 @@
-$appVersion = "1.4.0"
+﻿$appVersion = "1.4.0"
 
 Write-Host "Verificando Pillow para conversion de imagen..."
 python -c "import PIL" 2>$null
@@ -22,8 +22,9 @@ Copy-Item "target\lfz-launcher-java-1.0-SNAPSHOT.jar" -Destination "target\insta
 if ($LASTEXITCODE -ne 0) { throw "Error copiando dependencias" }
 
 Write-Host "Ejecutando jpackage para construir el instalador (Esto puede tardar un par de minutos)..."
-New-Item -ItemType Directory -Force -Path "installer-output" | Out-Null
-$targetExe = "installer-output\LFZ Launcher-$appVersion.exe"
+$outDir = "installer-output\v$appVersion"
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$targetExe = "$outDir\LFZ Launcher-$appVersion.exe"
 if (Test-Path $targetExe) { Remove-Item -Force $targetExe }
 $env:PATH = "$PWD\wix;" + $env:PATH
 & 'C:\Program Files\Java\jdk-21\bin\jpackage.exe' `
@@ -32,7 +33,7 @@ $env:PATH = "$PWD\wix;" + $env:PATH
   --description "LFZ Minecraft Launcher" `
   --app-version $appVersion `
   --icon "icon.ico" `
-  --dest "installer-output" `
+  --dest $outDir `
   --input "target\installer-input" `
   --main-jar "lfz-launcher-java-1.0-SNAPSHOT.jar" `
   --main-class "com.lfz.Launcher" `
